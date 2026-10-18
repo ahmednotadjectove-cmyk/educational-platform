@@ -44,7 +44,6 @@ export async function POST(req: NextRequest) {
       tags: Array.isArray(tags) ? tags : ['Google Drive'],
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      isDevSample: false,
     });
 
     db.addAuditLog({

@@ -54,7 +54,6 @@ export async function POST(req: NextRequest) {
       enrolledStudentsCount: 0,
       filesCount: 0,
       createdAt: new Date().toISOString(),
-      isDevSample: false,
     });
 
     logEvent('INFO', 'CREATE_COURSE', {

@@ -40,7 +40,6 @@ export async function POST(req: NextRequest) {
     itemCount: 0,
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
-    isDevSample: false,
   });
 
   db.addAuditLog({

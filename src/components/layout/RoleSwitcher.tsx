@@ -91,9 +91,6 @@ export default function RoleSwitcher({ currentUser, availableUsers, onUserChange
                           {getRoleIcon(u.role)}
                           <span className="capitalize">{u.role}</span>
                         </span>
-                        {u.isDevSample && (
-                          <span className="text-[9px] text-gray-500 px-1 bg-black/40 rounded">Sample</span>
-                        )}
                       </div>
                     </div>
                   </div>

@@ -100,12 +100,6 @@ export default function FileCard({
                 Local Storage
               </span>
             )}
-
-            {file.isDevSample && (
-              <span className="px-1.5 py-0.5 rounded bg-white/5 text-gray-500 border border-white/5 font-mono">
-                Sample
-              </span>
-            )}
           </div>
 
           <div>

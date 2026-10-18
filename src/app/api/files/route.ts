@@ -111,7 +111,6 @@ export async function POST(req: NextRequest) {
       tags,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      isDevSample: false,
     });
 
     // 5. Audit Logging
