@@ -3,13 +3,13 @@ import { db } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth/session';
 
 export async function GET(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
   if (!user || user.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized: Admin role required.' }, { status: 403 });
   }
 
-  const stats = db.getSystemStats();
-  const auditLogs = db.getAuditLogs(30);
+  const stats = await db.getSystemStats();
+  const auditLogs = await db.getAuditLogs(30);
 
   return NextResponse.json({
     stats,

@@ -2,7 +2,6 @@
 
 import React, { useState, useEffect } from 'react';
 import { Cloud, CheckCircle, RefreshCw, Key, Shield, ExternalLink, Unlink, FolderSync } from 'lucide-react';
-import { db } from '@/lib/db';
 
 export default function GoogleDriveSyncView() {
   const [settings, setSettings] = useState<any>(null);

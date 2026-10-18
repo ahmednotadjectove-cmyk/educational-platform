@@ -4,7 +4,7 @@ import { getSessionUser, sanitizeUser } from '@/lib/auth/session';
 import { hashPassword } from '@/lib/auth/password';
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  const currentUser = getSessionUser(req);
+  const currentUser = await getSessionUser(req);
   if (!currentUser || currentUser.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized: Admin privileges required.' }, { status: 403 });
   }
@@ -13,14 +13,14 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     return NextResponse.json({ error: 'You cannot delete your own admin account.' }, { status: 400 });
   }
 
-  const userToDelete = db.getUserById(params.id);
+  const userToDelete = await db.getUserById(params.id);
   if (!userToDelete) {
     return NextResponse.json({ error: 'User not found.' }, { status: 404 });
   }
 
-  db.deleteUser(params.id);
+  await db.deleteUser(params.id);
 
-  db.addAuditLog({
+  await db.addAuditLog({
     userId: currentUser.id,
     userName: currentUser.name,
     action: 'DELETE_USER',
@@ -33,12 +33,12 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const currentUser = getSessionUser(req);
+  const currentUser = await getSessionUser(req);
   if (!currentUser || currentUser.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized: Admin privileges required.' }, { status: 403 });
   }
 
-  const userToUpdate = db.getUserById(params.id);
+  const userToUpdate = await db.getUserById(params.id);
   if (!userToUpdate) {
     return NextResponse.json({ error: 'User not found.' }, { status: 404 });
   }
@@ -59,7 +59,7 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       updates.name = body.name.trim();
     }
 
-    const updated = db.updateUser(params.id, updates);
+    const updated = await db.updateUser(params.id, updates);
     return NextResponse.json({ success: true, user: updated ? sanitizeUser(updated) : null });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Update failed' }, { status: 500 });

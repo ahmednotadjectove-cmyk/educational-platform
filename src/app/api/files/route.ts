@@ -15,8 +15,8 @@ export async function GET(req: NextRequest) {
   const search = searchParams.get('search') || undefined;
   const tag = searchParams.get('tag') || undefined;
 
-  const user = getSessionUser(req);
-  const files = db.getFiles({
+  const user = await getSessionUser(req);
+  const files = await db.getFiles({
     courseId,
     folderId: folderId === 'null' ? null : folderId || undefined,
     search,
@@ -24,20 +24,22 @@ export async function GET(req: NextRequest) {
   });
 
   // Evaluate access permissions for the current user
-  const enrichedFiles = files.map((file) => {
-    const accessCheck = canUserAccessFile(user, file);
-    return {
-      ...file,
-      hasAccess: accessCheck.allowed,
-      accessRestrictionReason: accessCheck.reason,
-    };
-  });
+  const enrichedFiles = await Promise.all(
+    files.map(async (file) => {
+      const accessCheck = await canUserAccessFile(user, file);
+      return {
+        ...file,
+        hasAccess: accessCheck.allowed,
+        accessRestrictionReason: accessCheck.reason,
+      };
+    })
+  );
 
   return NextResponse.json({ files: enrichedFiles });
 }
 
 export async function POST(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
   if (!user) {
     return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
   }
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Role-based upload check
-    if (!canUserManageCourse(user, courseId)) {
+    if (!(await canUserManageCourse(user, courseId))) {
       return NextResponse.json(
         { error: 'Unauthorized: You do not have permission to upload materials to this course.' },
         { status: 403 }
@@ -92,7 +94,7 @@ export async function POST(req: NextRequest) {
 
     // 4. Record to Database
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    const newFile = db.addFile({
+    const newFile = await db.addFile({
       id: fileId,
       name: safeName,
       originalName: file.name,
@@ -114,7 +116,7 @@ export async function POST(req: NextRequest) {
     });
 
     // 5. Audit Logging
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user.id,
       userName: user.name,
       action: 'UPLOAD',

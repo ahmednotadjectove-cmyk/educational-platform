@@ -14,6 +14,8 @@
     "backup": "node src/lib/db/backup.mjs"
   },
   "dependencies": {
+    "@neondatabase/serverless": "^1.2.0",
+    "@vercel/postgres": "^0.10.0",
     "clsx": "^2.1.1",
     "lucide-react": "^0.395.0",
     "next": "^14.2.5",

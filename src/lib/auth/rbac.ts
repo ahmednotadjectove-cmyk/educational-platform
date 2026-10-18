@@ -18,11 +18,11 @@ export type PermissionAction =
 /**
  * Validates whether a user can perform an administrative or course operation
  */
-export function canUserManageCourse(user: User | null | undefined, courseId: string): boolean {
+export async function canUserManageCourse(user: User | null | undefined, courseId: string): Promise<boolean> {
   if (!user) return false;
   if (user.role === 'admin') return true;
 
-  const course = db.getCourseById(courseId);
+  const course = await db.getCourseById(courseId);
   if (!course) return false;
 
   // Instructors can manage courses they lead
@@ -42,11 +42,11 @@ export function canUserManageCourse(user: User | null | undefined, courseId: str
  *    - Restricted file: ONLY if actively enrolled in that specific course
  * - Anonymous/Public: ONLY non-restricted files in published courses
  */
-export function canUserAccessFile(
+export async function canUserAccessFile(
   user: User | null | undefined,
   file: FileItem
-): { allowed: boolean; reason?: string } {
-  const course = db.getCourseById(file.courseId);
+): Promise<{ allowed: boolean; reason?: string }> {
+  const course = await db.getCourseById(file.courseId);
   if (!course || !course.isPublished) {
     if (!user || (user.role !== 'admin' && course?.instructorId !== user?.id)) {
       return { allowed: false, reason: 'Course is not published or does not exist.' };
@@ -73,7 +73,7 @@ export function canUserAccessFile(
     return { allowed: false, reason: 'Authentication required to access restricted course materials.' };
   }
 
-  const isEnrolled = db.isUserEnrolledInCourse(user.id, file.courseId);
+  const isEnrolled = await db.isUserEnrolledInCourse(user.id, file.courseId);
   if (isEnrolled) {
     return { allowed: true };
   }
@@ -87,7 +87,7 @@ export function canUserAccessFile(
 /**
  * Validates if user can upload files or create folders in a course
  */
-export function canUserUpload(user: User | null | undefined, courseId: string): boolean {
+export async function canUserUpload(user: User | null | undefined, courseId: string): Promise<boolean> {
   return canUserManageCourse(user, courseId);
 }
 

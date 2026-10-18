@@ -5,7 +5,7 @@ import { canUserManageCourse } from '@/lib/auth/rbac';
 import { sanitizeFilename } from '@/lib/security/filenameSanitizer';
 
 export async function POST(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
   if (!user || user.role === 'student') {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
   }
@@ -18,14 +18,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Missing required parameters.' }, { status: 400 });
     }
 
-    if (!canUserManageCourse(user, courseId)) {
+    if (!(await canUserManageCourse(user, courseId))) {
       return NextResponse.json({ error: 'Unauthorized to add materials to this course.' }, { status: 403 });
     }
 
     const { safeName, extension } = sanitizeFilename(fileName);
 
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    const newFile = db.addFile({
+    const newFile = await db.addFile({
       id: fileId,
       name: safeName,
       originalName: fileName,
@@ -46,7 +46,7 @@ export async function POST(req: NextRequest) {
       updatedAt: new Date().toISOString(),
     });
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user.id,
       userName: user.name,
       action: 'DRIVE_SYNC',

@@ -5,13 +5,13 @@ import { canUserManageCourse, canUserAccessFile } from '@/lib/auth/rbac';
 import { storage } from '@/lib/storage';
 
 export async function GET(req: NextRequest, { params }: { params: { id: string } }) {
-  const file = db.getFileById(params.id);
+  const file = await db.getFileById(params.id);
   if (!file) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 });
   }
 
-  const user = getSessionUser(req);
-  const accessCheck = canUserAccessFile(user, file);
+  const user = await getSessionUser(req);
+  const accessCheck = await canUserAccessFile(user, file);
 
   return NextResponse.json({
     file: {
@@ -23,13 +23,13 @@ export async function GET(req: NextRequest, { params }: { params: { id: string }
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
-  const file = db.getFileById(params.id);
+  const file = await db.getFileById(params.id);
   if (!file) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 });
   }
 
-  const user = getSessionUser(req);
-  if (!canUserManageCourse(user, file.courseId)) {
+  const user = await getSessionUser(req);
+  if (!(await canUserManageCourse(user, file.courseId))) {
     return NextResponse.json({ error: 'Unauthorized to modify this file.' }, { status: 403 });
   }
 
@@ -46,9 +46,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     updates.name = body.name.trim();
   }
 
-  const updatedFile = db.updateFile(params.id, updates);
+  const updatedFile = await db.updateFile(params.id, updates);
 
-  db.addAuditLog({
+  await db.addAuditLog({
     userId: user!.id,
     userName: user!.name,
     action: 'UPLOAD', // Update event
@@ -61,13 +61,13 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: { id: string } }) {
-  const file = db.getFileById(params.id);
+  const file = await db.getFileById(params.id);
   if (!file) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 });
   }
 
-  const user = getSessionUser(req);
-  if (!canUserManageCourse(user, file.courseId)) {
+  const user = await getSessionUser(req);
+  if (!(await canUserManageCourse(user, file.courseId))) {
     return NextResponse.json({ error: 'Unauthorized to delete this file.' }, { status: 403 });
   }
 
@@ -79,9 +79,9 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     console.warn('Storage cleanup warning during delete:', err);
   }
 
-  db.deleteFile(params.id);
+  await db.deleteFile(params.id);
 
-  db.addAuditLog({
+  await db.addAuditLog({
     userId: user!.id,
     userName: user!.name,
     action: 'DELETE',

@@ -4,11 +4,11 @@ import { getSessionUser } from '@/lib/auth/session';
 import { logEvent } from '@/lib/security/logger';
 
 export async function GET(req: NextRequest) {
-  const user = getSessionUser(req);
-  const courses = db.getCourses();
+  const user = await getSessionUser(req);
+  const courses = await db.getCourses();
 
   // Annotate courses with enrollment status if user is student
-  const enrollments = user ? db.getUserEnrollments(user.id) : [];
+  const enrollments = user ? await db.getUserEnrollments(user.id) : [];
   const enrolledIds = new Set(enrollments.map((e) => e.courseId));
 
   const enriched = courses.map((c) => ({
@@ -21,7 +21,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
 
   if (!user || (user.role !== 'admin' && user.role !== 'instructor')) {
     return NextResponse.json(
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
 
     const courseId = `course_${code.toLowerCase().replace(/[^a-z0-9]/g, '')}_${Date.now().toString().slice(-4)}`;
 
-    const newCourse = db.addCourse({
+    const newCourse = await db.addCourse({
       id: courseId,
       code: code.trim().toUpperCase(),
       title: title.trim(),
@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
       details: { courseId: newCourse.id, code: newCourse.code },
     });
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user.id,
       userName: user.name,
       action: 'CREATE_COURSE',

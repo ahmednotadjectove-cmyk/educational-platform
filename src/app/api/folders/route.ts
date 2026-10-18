@@ -8,12 +8,12 @@ export async function GET(req: NextRequest) {
   const courseId = searchParams.get('courseId') || undefined;
   const parentFolderId = searchParams.get('parentFolderId');
 
-  const folders = db.getFolders(courseId, parentFolderId === 'null' ? null : parentFolderId || undefined);
+  const folders = await db.getFolders(courseId, parentFolderId === 'null' ? null : parentFolderId || undefined);
   return NextResponse.json({ folders });
 }
 
 export async function POST(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
   const body = await req.json();
   const { name, courseId, parentFolderId, color } = body;
 
@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Name and courseId are required.' }, { status: 400 });
   }
 
-  if (!canUserManageCourse(user, courseId)) {
+  if (!(await canUserManageCourse(user, courseId))) {
     return NextResponse.json(
       { error: 'Unauthorized: You do not have permission to create folders in this course.' },
       { status: 403 }
@@ -30,7 +30,7 @@ export async function POST(req: NextRequest) {
 
   const folderId = `folder_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
 
-  const folder = db.addFolder({
+  const folder = await db.addFolder({
     id: folderId,
     name: name.trim(),
     courseId,
@@ -42,7 +42,7 @@ export async function POST(req: NextRequest) {
     updatedAt: new Date().toISOString(),
   });
 
-  db.addAuditLog({
+  await db.addAuditLog({
     userId: user!.id,
     userName: user!.name,
     action: 'CREATE_FOLDER',

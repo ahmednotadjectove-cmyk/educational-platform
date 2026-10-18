@@ -5,7 +5,7 @@ import { signToken } from '@/lib/auth/session';
 export async function POST(req: NextRequest) {
   try {
     const { userId } = await req.json();
-    const user = db.getUserById(userId);
+    const user = await db.getUserById(userId);
 
     if (!user) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });

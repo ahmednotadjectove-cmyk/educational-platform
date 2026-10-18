@@ -3,7 +3,7 @@ import { storage } from '@/lib/storage';
 import { getSessionUser } from '@/lib/auth/session';
 
 export async function GET(req: NextRequest) {
-  const user = getSessionUser(req);
+  const user = await getSessionUser(req);
   if (!user || user.role === 'student') {
     return NextResponse.json({ error: 'Unauthorized to access Google Drive integration.' }, { status: 403 });
   }

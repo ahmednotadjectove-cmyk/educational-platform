@@ -84,7 +84,7 @@ export class GoogleDriveProvider implements IStorageProvider {
    * Lists files and folders from user's Google Drive
    */
   public async listDriveFiles(folderId: string = 'root'): Promise<DriveItem[]> {
-    const settings = db.getGoogleDriveSettings();
+    const settings = await db.getGoogleDriveSettings();
     if (!settings.connected || !settings.accessToken) {
       // Return simulated realistic Google Drive items for development/demo
       return [
@@ -168,7 +168,7 @@ export class GoogleDriveProvider implements IStorageProvider {
     mimeType: string,
     metadata?: Record<string, string | undefined>
   ): Promise<StorageUploadResult> {
-    const settings = db.getGoogleDriveSettings();
+    const settings = await db.getGoogleDriveSettings();
     if (!settings.connected || !settings.accessToken) {
       // Mock upload for development
       const mockId = `gdrive_mock_${Date.now()}`;
@@ -226,7 +226,7 @@ export class GoogleDriveProvider implements IStorageProvider {
   }
 
   public async getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }> {
-    const settings = db.getGoogleDriveSettings();
+    const settings = await db.getGoogleDriveSettings();
     if (!settings.connected || !settings.accessToken || storageKey.startsWith('gdrive_sample_')) {
       // Mock stream for dev
       const stub = Buffer.from(`Nexora Academy Google Drive Mock Document content for ID: ${storageKey}`);
@@ -256,7 +256,7 @@ export class GoogleDriveProvider implements IStorageProvider {
   }
 
   public async delete(storageKey: string): Promise<boolean> {
-    const settings = db.getGoogleDriveSettings();
+    const settings = await db.getGoogleDriveSettings();
     if (!settings.connected || !settings.accessToken) {
       return true;
     }

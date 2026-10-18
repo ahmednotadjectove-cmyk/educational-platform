@@ -14,13 +14,13 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: 'File ID is required' }, { status: 400 });
   }
 
-  const file = db.getFileById(fileId);
+  const file = await db.getFileById(fileId);
   if (!file) {
     return NextResponse.json({ error: 'File not found' }, { status: 404 });
   }
 
-  const user = getSessionUser(req);
-  const access = canUserAccessFile(user, file);
+  const user = await getSessionUser(req);
+  const access = await canUserAccessFile(user, file);
 
   if (!access.allowed) {
     logEvent('AUDIT', 'FILE_ACCESS_DENIED', {
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
       details: { fileId: file.id, fileName: file.name, reason: access.reason },
     });
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user?.id || 'anonymous',
       userName: user?.name || 'Anonymous User',
       action: 'PERMISSION_DENIED',
@@ -51,9 +51,9 @@ export async function GET(req: NextRequest) {
     const { stream, contentLength, mimeType } = await provider.getStream(file.storageKey);
 
     // Increment download counter
-    db.incrementDownload(file.id);
+    await db.incrementDownload(file.id);
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user?.id || 'anonymous',
       userName: user?.name || 'Anonymous',
       action: preview ? 'UPLOAD' : 'DOWNLOAD',

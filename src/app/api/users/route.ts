@@ -5,17 +5,18 @@ import { hashPassword } from '@/lib/auth/password';
 import { logEvent } from '@/lib/security/logger';
 
 export async function GET(req: NextRequest) {
-  const currentUser = getSessionUser(req);
+  const currentUser = await getSessionUser(req);
   if (!currentUser || currentUser.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized: Admin privileges required.' }, { status: 403 });
   }
 
-  const users = db.getUsers().map(sanitizeUser);
+  const allUsers = await db.getUsers();
+  const users = allUsers.map(sanitizeUser);
   return NextResponse.json({ users });
 }
 
 export async function POST(req: NextRequest) {
-  const currentUser = getSessionUser(req);
+  const currentUser = await getSessionUser(req);
   if (!currentUser || currentUser.role !== 'admin') {
     return NextResponse.json({ error: 'Unauthorized: Only Admin can create users.' }, { status: 403 });
   }
@@ -32,7 +33,7 @@ export async function POST(req: NextRequest) {
     const cleanEmail = email ? email.trim().toLowerCase() : `${cleanUsername}@platform.local`;
 
     // Check if username or email already exists
-    const existing = db.getUserByEmailOrUsername(cleanUsername) || db.getUserByEmailOrUsername(cleanEmail);
+    const existing = (await db.getUserByEmailOrUsername(cleanUsername)) || (await db.getUserByEmailOrUsername(cleanEmail));
     if (existing) {
       return NextResponse.json({ error: 'A user with this username or email already exists.' }, { status: 409 });
     }
@@ -40,7 +41,7 @@ export async function POST(req: NextRequest) {
     const { hash, salt } = hashPassword(password);
     const userId = `user_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
 
-    const newUser = db.addUser({
+    const newUser = await db.addUser({
       id: userId,
       name: name.trim(),
       username: cleanUsername,
@@ -55,7 +56,7 @@ export async function POST(req: NextRequest) {
     // Optionally enroll in selected courses
     if (Array.isArray(courseIds) && courseIds.length > 0) {
       for (const cId of courseIds) {
-        db.enrollUser(newUser.id, cId, newUser.role);
+        await db.enrollUser(newUser.id, cId, newUser.role);
       }
     }
 
@@ -64,7 +65,7 @@ export async function POST(req: NextRequest) {
       details: { createdUserId: newUser.id, username: newUser.username, role: newUser.role },
     });
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: currentUser.id,
       userName: currentUser.name,
       action: 'CREATE_USER',

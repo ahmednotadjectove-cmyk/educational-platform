@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
     const cleanPassword = String(password).trim();
 
     // Find user by email or username
-    const user = db.getUserByEmailOrUsername(cleanIdentifier);
+    const user = await db.getUserByEmailOrUsername(cleanIdentifier);
 
     if (!user) {
       logEvent('AUDIT', 'LOGIN_FAILED', { details: { identifier: cleanIdentifier, reason: 'User not found' } });
@@ -50,7 +50,7 @@ export async function POST(req: NextRequest) {
 
     logEvent('INFO', 'LOGIN_SUCCESS', { userId: user.id, details: { role: user.role } });
 
-    db.addAuditLog({
+    await db.addAuditLog({
       userId: user.id,
       userName: user.name,
       action: 'LOGIN',

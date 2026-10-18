@@ -3,6 +3,7 @@ import path from 'path';
 import os from 'os';
 import { User, Course, Folder, FileItem, CourseEnrollment, AuditLog, SystemStats } from '../types';
 import { hashPassword } from '../auth/password';
+import { postgresDb, getPostgresConnectionString } from './postgres';
 
 interface DatabaseSchema {
   version: number;
@@ -66,7 +67,6 @@ class Database {
   public load(): DatabaseSchema {
     this.ensureDirectory();
 
-    // If on serverless (Vercel) and DB_FILE doesn't exist yet in /tmp, copy from repository root seed file
     if (!fs.existsSync(DB_FILE)) {
       if (fs.existsSync(ROOT_SEED_FILE)) {
         try {
@@ -187,17 +187,20 @@ class Database {
   }
 
   // Users
-  public getUsers(): User[] {
+  public async getUsers(): Promise<User[]> {
+    if (getPostgresConnectionString()) return postgresDb.getUsers();
     this.data = this.load();
     return this.data.users;
   }
 
-  public getUserById(id: string): User | undefined {
+  public async getUserById(id: string): Promise<User | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.getUserById(id);
     this.data = this.load();
     return this.data.users.find((u) => u.id === id);
   }
 
-  public getUserByEmailOrUsername(identifier: string): User | undefined {
+  public async getUserByEmailOrUsername(identifier: string): Promise<User | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.getUserByEmailOrUsername(identifier);
     this.data = this.load();
     const clean = identifier.trim().toLowerCase();
     return this.data.users.find(
@@ -207,14 +210,16 @@ class Database {
     );
   }
 
-  public addUser(user: User): User {
+  public async addUser(user: User): Promise<User> {
+    if (getPostgresConnectionString()) return postgresDb.addUser(user);
     this.data = this.load();
     this.data.users.push(user);
     this.persist();
     return user;
   }
 
-  public updateUser(userId: string, updates: Partial<User>): User | undefined {
+  public async updateUser(userId: string, updates: Partial<User>): Promise<User | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.updateUser(userId, updates);
     this.data = this.load();
     const user = this.data.users.find((u) => u.id === userId);
     if (user) {
@@ -224,7 +229,8 @@ class Database {
     return user;
   }
 
-  public deleteUser(userId: string): boolean {
+  public async deleteUser(userId: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.deleteUser(userId);
     this.data = this.load();
     const idx = this.data.users.findIndex((u) => u.id === userId);
     if (idx !== -1) {
@@ -237,24 +243,28 @@ class Database {
   }
 
   // Courses
-  public getCourses(): Course[] {
+  public async getCourses(): Promise<Course[]> {
+    if (getPostgresConnectionString()) return postgresDb.getCourses();
     this.data = this.load();
     return this.data.courses;
   }
 
-  public getCourseById(id: string): Course | undefined {
+  public async getCourseById(id: string): Promise<Course | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.getCourseById(id);
     this.data = this.load();
     return this.data.courses.find((c) => c.id === id);
   }
 
-  public addCourse(course: Course): Course {
+  public async addCourse(course: Course): Promise<Course> {
+    if (getPostgresConnectionString()) return postgresDb.addCourse(course);
     this.data = this.load();
     this.data.courses.push(course);
     this.persist();
     return course;
   }
 
-  public deleteCourse(id: string): boolean {
+  public async deleteCourse(id: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.deleteCourse(id);
     this.data = this.load();
     const idx = this.data.courses.findIndex((c) => c.id === id);
     if (idx !== -1) {
@@ -269,22 +279,26 @@ class Database {
   }
 
   // Enrollments
-  public getEnrollments(): CourseEnrollment[] {
+  public async getEnrollments(): Promise<CourseEnrollment[]> {
+    if (getPostgresConnectionString()) return postgresDb.getEnrollments();
     this.data = this.load();
     return this.data.enrollments;
   }
 
-  public getUserEnrollments(userId: string): CourseEnrollment[] {
+  public async getUserEnrollments(userId: string): Promise<CourseEnrollment[]> {
+    if (getPostgresConnectionString()) return postgresDb.getUserEnrollments(userId);
     this.data = this.load();
     return this.data.enrollments.filter((e) => e.userId === userId);
   }
 
-  public isUserEnrolledInCourse(userId: string, courseId: string): boolean {
+  public async isUserEnrolledInCourse(userId: string, courseId: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.isUserEnrolledInCourse(userId, courseId);
     this.data = this.load();
     return this.data.enrollments.some((e) => e.userId === userId && e.courseId === courseId);
   }
 
-  public enrollUser(userId: string, courseId: string, role: User['role'] = 'student'): CourseEnrollment {
+  public async enrollUser(userId: string, courseId: string, role: User['role'] = 'student'): Promise<CourseEnrollment> {
+    if (getPostgresConnectionString()) return postgresDb.enrollUser(userId, courseId, role);
     this.data = this.load();
     const existing = this.data.enrollments.find((e) => e.userId === userId && e.courseId === courseId);
     if (existing) return existing;
@@ -298,7 +312,7 @@ class Database {
     };
     this.data.enrollments.push(enrollment);
 
-    const course = this.getCourseById(courseId);
+    const course = this.data.courses.find((c) => c.id === courseId);
     if (course) {
       course.enrolledStudentsCount = this.data.enrollments.filter((e) => e.courseId === courseId).length;
     }
@@ -307,12 +321,13 @@ class Database {
     return enrollment;
   }
 
-  public unenrollUser(userId: string, courseId: string): boolean {
+  public async unenrollUser(userId: string, courseId: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.unenrollUser(userId, courseId);
     this.data = this.load();
     const idx = this.data.enrollments.findIndex((e) => e.userId === userId && e.courseId === courseId);
     if (idx !== -1) {
       this.data.enrollments.splice(idx, 1);
-      const course = this.getCourseById(courseId);
+      const course = this.data.courses.find((c) => c.id === courseId);
       if (course) {
         course.enrolledStudentsCount = this.data.enrollments.filter((e) => e.courseId === courseId).length;
       }
@@ -323,7 +338,8 @@ class Database {
   }
 
   // Folders
-  public getFolders(courseId?: string, parentFolderId?: string | null): Folder[] {
+  public async getFolders(courseId?: string, parentFolderId?: string | null): Promise<Folder[]> {
+    if (getPostgresConnectionString()) return postgresDb.getFolders(courseId, parentFolderId);
     this.data = this.load();
     let result = this.data.folders;
     if (courseId) {
@@ -335,26 +351,29 @@ class Database {
     return result;
   }
 
-  public getFolderById(id: string): Folder | undefined {
+  public async getFolderById(id: string): Promise<Folder | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.getFolderById(id);
     this.data = this.load();
     return this.data.folders.find((f) => f.id === id);
   }
 
-  public addFolder(folder: Folder): Folder {
+  public async addFolder(folder: Folder): Promise<Folder> {
+    if (getPostgresConnectionString()) return postgresDb.addFolder(folder);
     this.data = this.load();
     this.data.folders.push(folder);
     this.persist();
     return folder;
   }
 
-  public deleteFolder(folderId: string): boolean {
+  public async deleteFolder(folderId: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.deleteFolder(folderId);
     this.data = this.load();
-    const folder = this.getFolderById(folderId);
+    const folder = this.data.folders.find((f) => f.id === folderId);
     if (!folder) return false;
 
     const childFolders = this.data.folders.filter((f) => f.parentFolderId === folderId);
     for (const child of childFolders) {
-      this.deleteFolder(child.id);
+      await this.deleteFolder(child.id);
     }
 
     this.data.files = this.data.files.filter((file) => file.folderId !== folderId);
@@ -365,12 +384,13 @@ class Database {
   }
 
   // Files
-  public getFiles(filter?: {
+  public async getFiles(filter?: {
     courseId?: string;
     folderId?: string | null;
     search?: string;
     tag?: string;
-  }): FileItem[] {
+  }): Promise<FileItem[]> {
+    if (getPostgresConnectionString()) return postgresDb.getFiles(filter);
     this.data = this.load();
     let files = this.data.files;
 
@@ -391,22 +411,24 @@ class Database {
     return files;
   }
 
-  public getFileById(id: string): FileItem | undefined {
+  public async getFileById(id: string): Promise<FileItem | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.getFileById(id);
     this.data = this.load();
     return this.data.files.find((f) => f.id === id);
   }
 
-  public addFile(file: FileItem): FileItem {
+  public async addFile(file: FileItem): Promise<FileItem> {
+    if (getPostgresConnectionString()) return postgresDb.addFile(file);
     this.data = this.load();
     this.data.files.push(file);
 
-    const course = this.getCourseById(file.courseId);
+    const course = this.data.courses.find((c) => c.id === file.courseId);
     if (course) {
       course.filesCount = this.data.files.filter((f) => f.courseId === file.courseId).length;
     }
 
     if (file.folderId) {
-      const folder = this.getFolderById(file.folderId);
+      const folder = this.data.folders.find((f) => f.id === file.folderId);
       if (folder) {
         folder.itemCount = this.data.files.filter((f) => f.folderId === file.folderId).length;
       }
@@ -416,9 +438,10 @@ class Database {
     return file;
   }
 
-  public updateFile(id: string, updates: Partial<FileItem>): FileItem | undefined {
+  public async updateFile(fileId: string, updates: Partial<FileItem>): Promise<FileItem | undefined> {
+    if (getPostgresConnectionString()) return postgresDb.updateFile(fileId, updates);
     this.data = this.load();
-    const file = this.data.files.find((f) => f.id === id);
+    const file = this.data.files.find((f) => f.id === fileId);
     if (file) {
       Object.assign(file, updates, { updatedAt: new Date().toISOString() });
       this.persist();
@@ -426,28 +449,18 @@ class Database {
     return file;
   }
 
-  public incrementDownload(id: string): void {
+  public async deleteFile(fileId: string): Promise<boolean> {
+    if (getPostgresConnectionString()) return postgresDb.deleteFile(fileId);
     this.data = this.load();
-    const file = this.data.files.find((f) => f.id === id);
-    if (file) {
-      file.downloadCount = (file.downloadCount || 0) + 1;
-      this.persist();
-    }
-  }
-
-  public deleteFile(id: string): boolean {
-    this.data = this.load();
-    const idx = this.data.files.findIndex((f) => f.id === id);
+    const idx = this.data.files.findIndex((f) => f.id === fileId);
     if (idx !== -1) {
-      const file = this.data.files[idx];
-      this.data.files.splice(idx, 1);
-
-      const course = this.getCourseById(file.courseId);
+      const [file] = this.data.files.splice(idx, 1);
+      const course = this.data.courses.find((c) => c.id === file.courseId);
       if (course) {
         course.filesCount = this.data.files.filter((f) => f.courseId === file.courseId).length;
       }
       if (file.folderId) {
-        const folder = this.getFolderById(file.folderId);
+        const folder = this.data.folders.find((f) => f.id === file.folderId);
         if (folder) {
           folder.itemCount = this.data.files.filter((f) => f.folderId === file.folderId).length;
         }
@@ -458,8 +471,19 @@ class Database {
     return false;
   }
 
+  public async incrementDownload(fileId: string): Promise<void> {
+    if (getPostgresConnectionString()) return postgresDb.incrementDownload(fileId);
+    this.data = this.load();
+    const file = this.data.files.find((f) => f.id === fileId);
+    if (file) {
+      file.downloadCount = (file.downloadCount || 0) + 1;
+      this.persist();
+    }
+  }
+
   // Audit Logs
-  public addAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): AuditLog {
+  public async addAuditLog(log: Omit<AuditLog, 'id' | 'timestamp'>): Promise<AuditLog> {
+    if (getPostgresConnectionString()) return postgresDb.addAuditLog(log);
     this.data = this.load();
     const fullLog: AuditLog = {
       ...log,
@@ -474,18 +498,21 @@ class Database {
     return fullLog;
   }
 
-  public getAuditLogs(limit: number = 50): AuditLog[] {
+  public async getAuditLogs(limit: number = 50): Promise<AuditLog[]> {
+    if (getPostgresConnectionString()) return postgresDb.getAuditLogs(limit);
     this.data = this.load();
     return this.data.auditLogs.slice(0, limit);
   }
 
   // Google Drive Settings
-  public getGoogleDriveSettings() {
+  public async getGoogleDriveSettings() {
+    if (getPostgresConnectionString()) return postgresDb.getGoogleDriveSettings();
     this.data = this.load();
     return this.data.googleDriveSettings;
   }
 
-  public updateGoogleDriveSettings(settings: Partial<DatabaseSchema['googleDriveSettings']>) {
+  public async updateGoogleDriveSettings(settings: Partial<DatabaseSchema['googleDriveSettings']>) {
+    if (getPostgresConnectionString()) return postgresDb.updateGoogleDriveSettings(settings);
     this.data = this.load();
     this.data.googleDriveSettings = {
       ...this.data.googleDriveSettings,
@@ -495,7 +522,8 @@ class Database {
     return this.data.googleDriveSettings;
   }
 
-  public getSystemStats(): SystemStats {
+  public async getSystemStats(): Promise<SystemStats> {
+    if (getPostgresConnectionString()) return postgresDb.getSystemStats();
     this.data = this.load();
     const totalStorageBytes = this.data.files.reduce((acc, f) => acc + (f.sizeBytes || 0), 0);
     return {

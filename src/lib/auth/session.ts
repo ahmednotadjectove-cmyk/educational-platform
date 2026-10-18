@@ -44,7 +44,7 @@ export function verifyToken(token: string): { userId: string; role: UserRole } |
  * Resolves current user strictly from request cookies or authorization headers.
  * Returns null if unauthenticated.
  */
-export function getSessionUser(req?: NextRequest): User | null {
+export async function getSessionUser(req?: NextRequest): Promise<User | null> {
   if (!req) return null;
 
   const tokenCookie = req.cookies.get(COOKIE_NAME)?.value;
@@ -54,7 +54,8 @@ export function getSessionUser(req?: NextRequest): User | null {
   if (token) {
     const payload = verifyToken(token);
     if (payload?.userId) {
-      return db.getUserById(payload.userId) || null;
+      const user = await db.getUserById(payload.userId);
+      return user || null;
     }
   }
 
