@@ -12,6 +12,7 @@ export interface User {
   department?: string;
   enrolledCourseIds?: string[];
   createdAt: string;
+  isDevSample?: boolean;
 }
 
 export interface Course {
@@ -28,6 +29,7 @@ export interface Course {
   enrolledStudentsCount: number;
   filesCount: number;
   createdAt: string;
+  isDevSample?: boolean;
 }
 
 export interface Folder {
@@ -40,6 +42,7 @@ export interface Folder {
   itemCount: number;
   createdAt: string;
   updatedAt: string;
+  isDevSample?: boolean;
 }
 
 export type StorageProviderType = 'local' | 'google-drive';
@@ -58,11 +61,12 @@ export interface FileItem {
   storageProvider: StorageProviderType;
   storageKey: string;
   externalUrl?: string;
-  isRestricted: boolean; // Requires student enrollment or instructor/admin privileges
+  isRestricted: boolean;
   downloadCount: number;
   tags: string[];
   createdAt: string;
   updatedAt: string;
+  isDevSample?: boolean;
 }
 
 export interface CourseEnrollment {

@@ -1,21 +1,33 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { Readable } from 'stream';
 import { IStorageProvider, StorageUploadResult } from './types';
 import { sanitizeFilename, generateStorageKey, assertPathWithinBase } from '../security/filenameSanitizer';
+
+const IS_SERVERLESS = process.env.VERCEL === '1' || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
+const DEFAULT_LOCAL_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'nexora_uploads')
+  : path.resolve(process.cwd(), 'storage_data', 'uploads');
 
 export class LocalStorageProvider implements IStorageProvider {
   readonly name = 'local' as const;
   private baseDir: string;
 
   constructor(customBaseDir?: string) {
-    this.baseDir = path.resolve(process.cwd(), customBaseDir || process.env.STORAGE_LOCAL_DIR || './storage_data/uploads');
+    this.baseDir = customBaseDir
+      ? path.resolve(process.cwd(), customBaseDir)
+      : (process.env.STORAGE_LOCAL_DIR ? path.resolve(process.cwd(), process.env.STORAGE_LOCAL_DIR) : DEFAULT_LOCAL_DIR);
     this.ensureDirectory(this.baseDir);
   }
 
   private ensureDirectory(dir: string) {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    } catch (e) {
+      console.warn(`[LocalStorageProvider] Could not create directory ${dir}:`, e);
     }
   }
 
@@ -23,7 +35,7 @@ export class LocalStorageProvider implements IStorageProvider {
     fileBuffer: Buffer,
     filename: string,
     mimeType: string,
-    metadata?: Record<string, string>
+    metadata?: Record<string, string | undefined>
   ): Promise<StorageUploadResult> {
     const courseId = metadata?.courseId || 'general';
     const { safeName } = sanitizeFilename(filename);

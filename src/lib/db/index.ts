@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
 import { User, Course, Folder, FileItem, CourseEnrollment, AuditLog, SystemStats } from '../types';
 import { hashPassword } from '../auth/password';
 
@@ -21,8 +22,12 @@ interface DatabaseSchema {
   };
 }
 
-const DB_DIR = path.resolve(process.cwd(), 'data');
+const IS_SERVERLESS = process.env.VERCEL === '1' || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
+const DB_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'nexora_data')
+  : path.resolve(process.cwd(), 'data');
 const DB_FILE = path.join(DB_DIR, 'nexora_store.json');
+const ROOT_SEED_FILE = path.resolve(process.cwd(), 'data', 'nexora_store.json');
 
 function createDefaultAdmin(): User {
   const { hash, salt } = hashPassword('admin123');
@@ -49,14 +54,30 @@ class Database {
   }
 
   private ensureDirectory() {
-    if (!fs.existsSync(DB_DIR)) {
-      fs.mkdirSync(DB_DIR, { recursive: true });
+    try {
+      if (!fs.existsSync(DB_DIR)) {
+        fs.mkdirSync(DB_DIR, { recursive: true });
+      }
+    } catch (e) {
+      console.warn('Could not create directory for database:', e);
     }
   }
 
   public load(): DatabaseSchema {
     this.ensureDirectory();
+
+    // If on serverless (Vercel) and DB_FILE doesn't exist yet in /tmp, copy from repository root seed file
     if (!fs.existsSync(DB_FILE)) {
+      if (fs.existsSync(ROOT_SEED_FILE)) {
+        try {
+          const rootContent = fs.readFileSync(ROOT_SEED_FILE, 'utf-8');
+          fs.writeFileSync(DB_FILE, rootContent, 'utf-8');
+          return this.migrate(JSON.parse(rootContent));
+        } catch (e) {
+          console.warn('Failed to copy seed from repository root data file, initializing new:', e);
+        }
+      }
+
       const initial: DatabaseSchema = {
         version: 2,
         users: [createDefaultAdmin()],
@@ -93,14 +114,26 @@ class Database {
   }
 
   private saveInitial(data: DatabaseSchema) {
-    fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    try {
+      fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf-8');
+    } catch (e) {
+      console.error('Failed to save initial database file:', e);
+    }
   }
 
   private persist() {
     this.ensureDirectory();
-    const tempFile = `${DB_FILE}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(this.data, null, 2), 'utf-8');
-    fs.renameSync(tempFile, DB_FILE);
+    try {
+      const tempFile = `${DB_FILE}.tmp`;
+      fs.writeFileSync(tempFile, JSON.stringify(this.data, null, 2), 'utf-8');
+      fs.renameSync(tempFile, DB_FILE);
+    } catch (e) {
+      try {
+        fs.writeFileSync(DB_FILE, JSON.stringify(this.data, null, 2), 'utf-8');
+      } catch (err) {
+        console.error('Failed to persist database:', err);
+      }
+    }
   }
 
   private migrate(data: DatabaseSchema): DatabaseSchema {
@@ -114,7 +147,6 @@ class Database {
       if (admin) {
         admin.name = 'Eng. Ahmed Abmaqsoud';
         if (!admin.username) admin.username = 'admin';
-        // Auto-hash password if unhashed or missing salt
         if (!admin.passwordSalt || admin.passwordHash === 'admin123') {
           const { hash, salt } = hashPassword('admin123');
           admin.passwordHash = hash;

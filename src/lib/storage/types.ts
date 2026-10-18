@@ -20,7 +20,7 @@ export interface IStorageProvider {
     fileBuffer: Buffer,
     filename: string,
     mimeType: string,
-    metadata?: Record<string, string>
+    metadata?: Record<string, string | undefined>
   ): Promise<StorageUploadResult>;
 
   /**

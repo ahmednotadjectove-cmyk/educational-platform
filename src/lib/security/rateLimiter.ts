@@ -8,11 +8,11 @@ const store = new Map<string, RateLimitEntry>();
 // Clean up expired entries periodically
 setInterval(() => {
   const now = Date.now();
-  for (const [key, entry] of store.entries()) {
+  store.forEach((entry, key) => {
     if (now > entry.resetAt) {
       store.delete(key);
     }
-  }
+  });
 }, 60000).unref(); // unref so it does not block node process exit
 
 export interface RateLimitResult {

@@ -85,10 +85,10 @@ export async function POST(req: NextRequest) {
     // 3. Storage Provider Upload
     const buffer = Buffer.from(await file.arrayBuffer());
     const provider = storage.getProvider(storageTarget);
-    const uploadResult = await provider.upload(buffer, safeName, validation.sanitizedMimeType!, {
-      courseId,
-      parentFolderId: folderId || undefined,
-    });
+    const uploadMetadata: Record<string, string> = { courseId };
+    if (folderId) uploadMetadata.parentFolderId = folderId;
+
+    const uploadResult = await provider.upload(buffer, safeName, validation.sanitizedMimeType!, uploadMetadata);
 
     // 4. Record to Database
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
