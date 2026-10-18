@@ -1,0 +1,73 @@
+{
+  "version": 2,
+  "users": [
+    {
+      "id": "user_admin_ahmed",
+      "name": "Eng. Ahmed Abmaqsoud",
+      "username": "admin",
+      "email": "admin@abmaqsoud.com",
+      "passwordHash": "8993cd73189281e8f3fbec1cbd3a541f04cff01836577846ab08f5e5d6363a12bdd3e450508946f67bd51901633ee05303d96124f58b6939dd20846823035af8",
+      "passwordSalt": "fd33c1fbb55d396388f9c6101fe5c88d",
+      "role": "admin",
+      "department": "Platform Director",
+      "avatarUrl": "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80",
+      "createdAt": "2026-10-18T00:00:00.000Z"
+    }
+  ],
+  "courses": [],
+  "folders": [],
+  "files": [],
+  "enrollments": [],
+  "auditLogs": [
+    {
+      "userId": "user_admin_ahmed",
+      "userName": "Eng. Ahmed Abmaqsoud",
+      "action": "LOGIN",
+      "resourceType": "AUTH",
+      "details": "User Eng. Ahmed Abmaqsoud (admin) logged in successfully",
+      "id": "log_1792275131831_ceo41o",
+      "timestamp": "2026-10-17T22:12:11.831Z"
+    },
+    {
+      "userId": "user_admin_ahmed",
+      "userName": "Eng. Ahmed Abmaqsoud",
+      "action": "LOGIN",
+      "resourceType": "AUTH",
+      "details": "User Eng. Ahmed Abmaqsoud (admin) logged in successfully",
+      "id": "log_1792273352865_x3htxu",
+      "timestamp": "2026-10-17T21:42:32.865Z"
+    },
+    {
+      "userId": "user_admin_ahmed",
+      "userName": "Eng. Ahmed Abmaqsoud",
+      "action": "DELETE",
+      "resourceType": "COURSE",
+      "resourceId": "course_1010_9454",
+      "details": "Deleted course course_1010_9454",
+      "id": "log_1792273318027_dqwna3",
+      "timestamp": "2026-10-17T21:41:58.027Z"
+    },
+    {
+      "userId": "user_admin_ahmed",
+      "userName": "Eng. Ahmed Abmaqsoud",
+      "action": "CREATE_COURSE",
+      "resourceType": "COURSE",
+      "resourceId": "course_1010_9454",
+      "details": "Created new course: 1010 - nueral networl",
+      "id": "log_1792273299460_89z7mf",
+      "timestamp": "2026-10-17T21:41:39.460Z"
+    },
+    {
+      "userId": "user_admin_ahmed",
+      "userName": "Eng. Ahmed Abmaqsoud",
+      "action": "LOGIN",
+      "resourceType": "AUTH",
+      "details": "User Eng. Ahmed Abmaqsoud (admin) logged in successfully",
+      "id": "log_1792272975252_fq4l15",
+      "timestamp": "2026-10-17T21:36:15.252Z"
+    }
+  ],
+  "googleDriveSettings": {
+    "connected": false
+  }
+}
