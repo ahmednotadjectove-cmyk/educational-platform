@@ -95,6 +95,35 @@ export async function POST(req: NextRequest) {
             { status: 403 }
           );
         }
+        // Verify file integrity on Google Drive before database registration
+        const driveProvider = storage.getDrive();
+        const verifyResult = await driveProvider.verifyDriveFile(json.driveFileId, fileSize ? Number(fileSize) : undefined);
+
+        if (!verifyResult.valid) {
+          // Clean up incomplete / corrupted file from Google Drive
+          try {
+            await driveProvider.delete(json.driveFileId);
+          } catch (delErr) {
+            console.warn('[Files API] Incomplete file cleanup error:', delErr);
+          }
+
+          logEvent('WARN', 'FILE_INTEGRITY_FAILURE', {
+            userId: user.id,
+            details: { driveFileId: json.driveFileId, error: verifyResult.error },
+          });
+
+          return NextResponse.json(
+            {
+              error: verifyResult.error || 'Upload verification failed: Google Drive file is incomplete or corrupted.',
+              code: 'FILE_INTEGRITY_MISMATCH',
+              actualSize: verifyResult.actualSize,
+              expectedSize: fileSize,
+            },
+            { status: 400 }
+          );
+        }
+
+        const verifiedSizeBytes = verifyResult.actualSize || Number(fileSize) || 0;
         const { safeName, extension } = sanitizeFilename(fileName);
         const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
         const newFile = await db.addFile({
@@ -102,8 +131,8 @@ export async function POST(req: NextRequest) {
           name: safeName,
           originalName: fileName,
           extension: extension || 'bin',
-          mimeType: fileType,
-          sizeBytes: fileSize,
+          mimeType: verifyResult.mimeType || fileType,
+          sizeBytes: verifiedSizeBytes,
           courseId,
           folderId: folderId || null,
           uploadedBy: user.id,

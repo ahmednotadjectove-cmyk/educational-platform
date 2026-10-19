@@ -228,9 +228,9 @@ export default function FileUploader({
               if (xhr.status >= 200 && xhr.status < 300) {
                 try {
                   const driveData = JSON.parse(xhr.responseText);
-                  setStatusMessage('Finalizing resource metadata...');
+                  setStatusMessage('Verifying file integrity and size on Google Drive...');
 
-                  // Register file record in platform database
+                  // Register and verify file record in platform database
                   const regRes = await fetch('/api/files', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -247,25 +247,28 @@ export default function FileUploader({
                     }),
                   });
 
+                  const regData = await regRes.json();
                   if (!regRes.ok) {
-                    const regErr = await regRes.json();
-                    throw new Error(regErr.error || 'Failed to save file metadata.');
+                    throw new Error(regData.error || 'Failed to verify and save file metadata.');
                   }
 
                   resolve();
                 } catch (e: any) {
                   reject(e);
                 }
+              } else if (xhr.status === 308) {
+                reject(new Error('Upload incomplete: Google Drive only received a partial stream. Please retry.'));
               } else {
-                reject(new Error(`Google Drive returned HTTP ${xhr.status}: ${xhr.statusText}`));
+                reject(new Error(`Google Drive returned HTTP ${xhr.status}: ${xhr.statusText || 'Upload failed'}`));
               }
             };
 
-            xhr.onerror = () => reject(new Error('Network connection lost while uploading to Google Drive.'));
+            xhr.onerror = () => reject(new Error('Network connection lost while streaming to Google Drive.'));
             xhr.onabort = () => reject(new Error('Upload cancelled.'));
 
             xhr.open('PUT', sessionData.uploadUrl, true);
             xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+            xhr.setRequestHeader('Content-Range', `bytes 0-${file.size - 1}/${file.size}`);
             xhr.send(file);
           });
 

@@ -255,15 +255,22 @@ export class GoogleDriveProvider implements IStorageProvider {
       meta.parents = [parentFolder];
     }
 
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json; charset=UTF-8',
+      'X-Upload-Content-Type': mimeType,
+      'X-Upload-Content-Length': fileSize.toString(),
+    };
+
+    // Forward the client Origin so Google Drive enables CORS headers on the upload URL
+    if (metadata && (metadata as any).origin) {
+      headers['Origin'] = (metadata as any).origin;
+    }
+
     try {
       const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Type': mimeType,
-          'X-Upload-Content-Length': fileSize.toString(),
-        },
+        headers,
         body: JSON.stringify(meta),
       });
 
@@ -286,6 +293,65 @@ export class GoogleDriveProvider implements IStorageProvider {
       return { uploadUrl };
     } catch (err: any) {
       return { fallbackChunked: true };
+    }
+  }
+
+  /**
+   * Verifies the actual stored file size on Google Drive against the expected original size.
+   * Ensures that truncated, incomplete, or wrong files are caught before database registration.
+   */
+  public async verifyDriveFile(driveFileId: string, expectedSizeBytes?: number): Promise<{
+    valid: boolean;
+    actualSize?: number;
+    mimeType?: string;
+    name?: string;
+    error?: string;
+  }> {
+    const accessToken = await this.getValidAccessToken();
+    if (!accessToken || accessToken.startsWith('mock_')) {
+      // In simulated/mock mode without real Google OAuth credentials
+      return { valid: true, actualSize: expectedSizeBytes };
+    }
+
+    try {
+      const res = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${driveFileId}?fields=id,name,size,mimeType,trashed`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+        }
+      );
+
+      if (!res.ok) {
+        const errText = await res.text();
+        return { valid: false, error: `Google Drive file check failed (${res.status}): ${errText}` };
+      }
+
+      const data = await res.json();
+      if (data.trashed) {
+        return { valid: false, error: 'The file in Google Drive is trashed or marked for deletion.' };
+      }
+
+      const actualSize = data.size ? parseInt(data.size, 10) : undefined;
+      if (expectedSizeBytes && actualSize !== undefined) {
+        if (actualSize !== expectedSizeBytes) {
+          return {
+            valid: false,
+            actualSize,
+            mimeType: data.mimeType,
+            name: data.name,
+            error: `File size mismatch: Google Drive reports ${actualSize} bytes, but original file was ${expectedSizeBytes} bytes. The upload was incomplete or truncated.`,
+          };
+        }
+      }
+
+      return {
+        valid: true,
+        actualSize: actualSize || expectedSizeBytes,
+        mimeType: data.mimeType,
+        name: data.name,
+      };
+    } catch (err: any) {
+      return { valid: false, error: err.message || 'Failed to verify file on Google Drive.' };
     }
   }
 
@@ -393,16 +459,43 @@ export class GoogleDriveProvider implements IStorageProvider {
     }
   }
 
-  public async getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }> {
+  public async getStream(
+    storageKey: string,
+    rangeHeader?: string | null
+  ): Promise<{
+    stream: Readable;
+    contentLength?: number;
+    mimeType?: string;
+    status?: number;
+    contentRange?: string;
+    acceptRanges?: string;
+  }> {
     // 1. Check if stored in Postgres file_blobs
     try {
       const blob = await db.getFileBlob(storageKey);
       if (blob && blob.dataBase64) {
-        const buffer = Buffer.from(blob.dataBase64, 'base64');
+        const fullBuffer = Buffer.from(blob.dataBase64, 'base64');
+        if (rangeHeader) {
+          const parts = rangeHeader.replace(/bytes=/, '').split('-');
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : fullBuffer.length - 1;
+          const chunksize = end - start + 1;
+          const sliced = fullBuffer.subarray(start, end + 1);
+          return {
+            stream: Readable.from(sliced),
+            contentLength: chunksize,
+            mimeType: blob.mimeType || 'application/octet-stream',
+            status: 206,
+            contentRange: `bytes ${start}-${end}/${fullBuffer.length}`,
+            acceptRanges: 'bytes',
+          };
+        }
         return {
-          stream: Readable.from(buffer),
-          contentLength: buffer.length,
+          stream: Readable.from(fullBuffer),
+          contentLength: fullBuffer.length,
           mimeType: blob.mimeType || 'application/octet-stream',
+          status: 200,
+          acceptRanges: 'bytes',
         };
       }
     } catch (e) {
@@ -413,47 +506,57 @@ export class GoogleDriveProvider implements IStorageProvider {
     try {
       const local = new LocalStorageProvider();
       const localStream = await local.getStream(storageKey);
-      if (localStream) return localStream;
+      if (localStream) return { ...localStream, status: 200, acceptRanges: 'bytes' };
     } catch (e) {
       // not on local disk
     }
 
-    // 3. If real Google Drive file key, stream from Google Drive
+    // 3. If real Google Drive file key, stream directly from Google Drive
     if (!storageKey.startsWith('gdrive_mock_') && !storageKey.startsWith('gdrive_sample_')) {
       const accessToken = await this.getValidAccessToken();
       if (accessToken && !accessToken.startsWith('mock_')) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 7000);
+        const fetchHeaders: Record<string, string> = {
+          Authorization: `Bearer ${accessToken}`,
+        };
+        if (rangeHeader) {
+          fetchHeaders['Range'] = rangeHeader;
+        }
 
-          const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}?alt=media`, {
-            headers: { Authorization: `Bearer ${accessToken}` },
-            signal: controller.signal,
-          });
+        const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}?alt=media`, {
+          headers: fetchHeaders,
+        });
 
-          clearTimeout(timeoutId);
+        if (res.ok) {
+          const contentType = res.headers.get('content-type') || 'application/octet-stream';
+          const contentLengthStr = res.headers.get('content-length');
+          const contentLength = contentLengthStr ? parseInt(contentLengthStr, 10) : undefined;
+          const contentRange = res.headers.get('content-range') || undefined;
 
-          if (res.ok) {
-            const arrayBuffer = await res.arrayBuffer();
-            const buffer = Buffer.from(arrayBuffer);
-            return {
-              stream: Readable.from(buffer),
-              contentLength: buffer.length,
-              mimeType: res.headers.get('content-type') || 'application/octet-stream',
-            };
+          // Convert web readable stream or buffer to Node Readable
+          let nodeStream: Readable;
+          if (res.body && typeof (Readable as any).fromWeb === 'function') {
+            nodeStream = (Readable as any).fromWeb(res.body);
+          } else {
+            const arrayBuf = await res.arrayBuffer();
+            nodeStream = Readable.from(Buffer.from(arrayBuf));
           }
-        } catch (e) {
-          console.warn('[GoogleDriveProvider] Stream fetch error:', e);
+
+          return {
+            stream: nodeStream,
+            contentLength,
+            mimeType: contentType,
+            status: res.status,
+            contentRange,
+            acceptRanges: 'bytes',
+          };
+        } else {
+          const errText = await res.text();
+          throw new Error(`Google Drive download error (${res.status}): ${errText}`);
         }
       }
     }
 
-    const fallbackStub = Buffer.from(`Nexora Academy Material: ${storageKey}`);
-    return {
-      stream: Readable.from(fallbackStub),
-      contentLength: fallbackStub.length,
-      mimeType: 'application/pdf',
-    };
+    throw new Error(`File material "${storageKey}" could not be retrieved from storage.`);
   }
 
   public async delete(storageKey: string): Promise<boolean> {

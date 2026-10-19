@@ -132,7 +132,10 @@ export default function StudentDashboard({
                   <div className="truncate">
                     <p className="text-xs font-semibold text-white truncate">{file.name}</p>
                     <p className="text-[11px] text-nexora-subtext">
-                      {(file.sizeBytes / 1024).toFixed(1)} KB • {file.uploaderName}
+                      {file.sizeBytes >= 1024 * 1024
+                        ? `${(file.sizeBytes / (1024 * 1024)).toFixed(1)} MB`
+                        : `${(file.sizeBytes / 1024).toFixed(1)} KB`}{' '}
+                      • {file.uploaderName}
                     </p>
                   </div>
                 </div>

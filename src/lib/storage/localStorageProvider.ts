@@ -70,16 +70,43 @@ export class LocalStorageProvider implements IStorageProvider {
     };
   }
 
-  public async getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }> {
+  public async getStream(
+    storageKey: string,
+    rangeHeader?: string | null
+  ): Promise<{
+    stream: Readable;
+    contentLength?: number;
+    mimeType?: string;
+    status?: number;
+    contentRange?: string;
+    acceptRanges?: string;
+  }> {
     // 1. Check Postgres blob storage first (shared across all serverless lambda instances)
     try {
       const blob = await db.getFileBlob(storageKey);
       if (blob && blob.dataBase64) {
-        const buffer = Buffer.from(blob.dataBase64, 'base64');
+        const fullBuffer = Buffer.from(blob.dataBase64, 'base64');
+        if (rangeHeader) {
+          const parts = rangeHeader.replace(/bytes=/, '').split('-');
+          const start = parseInt(parts[0], 10);
+          const end = parts[1] ? parseInt(parts[1], 10) : fullBuffer.length - 1;
+          const chunksize = end - start + 1;
+          const sliced = fullBuffer.subarray(start, end + 1);
+          return {
+            stream: Readable.from(sliced),
+            contentLength: chunksize,
+            mimeType: blob.mimeType || 'application/octet-stream',
+            status: 206,
+            contentRange: `bytes ${start}-${end}/${fullBuffer.length}`,
+            acceptRanges: 'bytes',
+          };
+        }
         return {
-          stream: Readable.from(buffer),
-          contentLength: buffer.length,
+          stream: Readable.from(fullBuffer),
+          contentLength: fullBuffer.length,
           mimeType: blob.mimeType || 'application/octet-stream',
+          status: 200,
+          acceptRanges: 'bytes',
         };
       }
     } catch (e) {
@@ -93,24 +120,41 @@ export class LocalStorageProvider implements IStorageProvider {
     }
 
     if (!fs.existsSync(fullPath)) {
-      // In development mode, check if it's a sample mock file and generate stub content
       if (storageKey.startsWith('sample/')) {
         const stubBuffer = Buffer.from(`Nexora Academy Sample Course Material Content for: ${storageKey}`);
         return {
           stream: Readable.from(stubBuffer),
           contentLength: stubBuffer.length,
           mimeType: 'text/plain',
+          status: 200,
+          acceptRanges: 'bytes',
         };
       }
       throw new Error(`File not found at storage key: ${storageKey}`);
     }
 
     const stat = await fs.promises.stat(fullPath);
-    const stream = fs.createReadStream(fullPath);
+    if (rangeHeader) {
+      const parts = rangeHeader.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : stat.size - 1;
+      const chunksize = end - start + 1;
+      const stream = fs.createReadStream(fullPath, { start, end });
+      return {
+        stream,
+        contentLength: chunksize,
+        status: 206,
+        contentRange: `bytes ${start}-${end}/${stat.size}`,
+        acceptRanges: 'bytes',
+      };
+    }
 
+    const stream = fs.createReadStream(fullPath);
     return {
       stream,
       contentLength: stat.size,
+      status: 200,
+      acceptRanges: 'bytes',
     };
   }
 

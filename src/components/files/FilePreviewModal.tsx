@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from 'react';
 import { FileItem } from '@/lib/types';
-import { X, Download, ExternalLink, FileText, Code2, AlertTriangle } from 'lucide-react';
+import { X, Download, ExternalLink, FileText, Code2, AlertTriangle, Video } from 'lucide-react';
 
 interface FilePreviewModalProps {
   file: FileItem;
@@ -20,11 +20,21 @@ export default function FilePreviewModal({
   const [error, setError] = useState<string | null>(null);
 
   const previewUrl = `/api/files/download?id=${file.id}&preview=true`;
+  const isVideo =
+    ['mp4', 'webm', 'ogg', 'mov', 'm4v'].includes(file.extension.toLowerCase()) ||
+    (file.mimeType ? file.mimeType.startsWith('video/') : false);
   const isImage = ['png', 'jpg', 'jpeg', 'webp', 'gif', 'svg'].includes(file.extension.toLowerCase());
   const isPdf = file.extension.toLowerCase() === 'pdf';
   const isTextOrCode = ['py', 'js', 'ts', 'json', 'txt', 'md', 'html', 'css', 'csv'].includes(
     file.extension.toLowerCase()
   );
+
+  const formatSize = (bytes: number) => {
+    if (!bytes) return '0 B';
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
 
   useEffect(() => {
     if (isTextOrCode) {
@@ -54,12 +64,18 @@ export default function FilePreviewModal({
         <div className="px-6 py-4 border-b border-white/5 flex items-center justify-between bg-nexora-darker/60">
           <div className="flex items-center gap-3 overflow-hidden">
             <div className="w-9 h-9 rounded-xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center text-nexora-orange shrink-0">
-              {isTextOrCode ? <Code2 className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+              {isVideo ? (
+                <Video className="w-5 h-5" />
+              ) : isTextOrCode ? (
+                <Code2 className="w-5 h-5" />
+              ) : (
+                <FileText className="w-5 h-5" />
+              )}
             </div>
             <div className="truncate">
               <h3 className="text-sm font-bold text-white truncate">{file.name}</h3>
               <p className="text-[11px] text-nexora-subtext">
-                Uploaded by {file.uploaderName} • {(file.sizeBytes / 1024).toFixed(1)} KB •{' '}
+                Uploaded by {file.uploaderName} • {formatSize(file.sizeBytes)} •{' '}
                 {file.storageProvider === 'google-drive' ? 'Google Drive' : 'Local Storage'}
               </p>
             </div>
@@ -113,6 +129,23 @@ export default function FilePreviewModal({
               >
                 Download Directly Instead
               </button>
+            </div>
+          ) : isVideo ? (
+            <div className="w-full h-full flex flex-col items-center justify-center p-2">
+              <video
+                key={file.id}
+                controls
+                playsInline
+                preload="metadata"
+                className="w-full max-h-[68vh] rounded-2xl bg-black border border-white/10 shadow-2xl object-contain focus:outline-none"
+                src={previewUrl}
+              >
+                Your browser does not support HTML5 video playback.
+              </video>
+              <div className="mt-2.5 text-[11px] text-nexora-subtext flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>Secure Stream • {file.name} ({formatSize(file.sizeBytes)})</span>
+              </div>
             </div>
           ) : isImage ? (
             <img

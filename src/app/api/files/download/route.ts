@@ -5,6 +5,8 @@ import { canUserAccessFile } from '@/lib/auth/rbac';
 import { storage } from '@/lib/storage';
 import { logEvent } from '@/lib/security/logger';
 
+export const dynamic = 'force-dynamic';
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const fileId = searchParams.get('id');
@@ -47,8 +49,9 @@ export async function GET(req: NextRequest) {
   }
 
   try {
+    const rangeHeader = req.headers.get('range');
     const provider = storage.getProvider(file.storageProvider);
-    const { stream, contentLength, mimeType } = await provider.getStream(file.storageKey);
+    const streamResult = await provider.getStream(file.storageKey, rangeHeader);
 
     // Increment download counter
     await db.incrementDownload(file.id);
@@ -56,10 +59,10 @@ export async function GET(req: NextRequest) {
     await db.addAuditLog({
       userId: user?.id || 'anonymous',
       userName: user?.name || 'Anonymous',
-      action: preview ? 'UPLOAD' : 'DOWNLOAD',
+      action: 'DOWNLOAD',
       resourceType: 'FILE',
       resourceId: file.id,
-      details: `${preview ? 'Previewed' : 'Downloaded'} ${file.name}`,
+      details: `${preview ? 'Previewed stream for' : 'Downloaded'} ${file.name}`,
     });
 
     const dispositionType = preview ? 'inline' : 'attachment';
@@ -68,28 +71,46 @@ export async function GET(req: NextRequest) {
     // Convert node Readable to Web ReadableStream
     const webStream = new ReadableStream({
       start(controller) {
-        stream.on('data', (chunk) => controller.enqueue(chunk));
-        stream.on('end', () => controller.close());
-        stream.on('error', (err) => controller.error(err));
+        streamResult.stream.on('data', (chunk) => controller.enqueue(chunk));
+        streamResult.stream.on('end', () => controller.close());
+        streamResult.stream.on('error', (err) => controller.error(err));
       },
     });
 
     const headers = new Headers();
-    headers.set('Content-Type', mimeType || file.mimeType || 'application/octet-stream');
-    headers.set('Content-Disposition', `${dispositionType}; filename="${safeEncodedFilename}"; filename*=UTF-8''${safeEncodedFilename}`);
+    const resolvedMime = streamResult.mimeType || file.mimeType || 'application/octet-stream';
+    headers.set('Content-Type', resolvedMime);
+    headers.set(
+      'Content-Disposition',
+      `${dispositionType}; filename="${safeEncodedFilename}"; filename*=UTF-8''${safeEncodedFilename}`
+    );
     headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Cache-Control', 'private, max-age=3600');
+    headers.set('Accept-Ranges', 'bytes');
 
-    if (contentLength) {
-      headers.set('Content-Length', contentLength.toString());
+    if (streamResult.contentLength !== undefined) {
+      headers.set('Content-Length', streamResult.contentLength.toString());
     }
 
+    if (streamResult.contentRange) {
+      headers.set('Content-Range', streamResult.contentRange);
+    }
+
+    const statusCode = streamResult.status || (rangeHeader ? 206 : 200);
+
     return new Response(webStream, {
-      status: 200,
+      status: statusCode,
       headers,
     });
   } catch (err: any) {
     logEvent('ERROR', 'FILE_STREAM_ERROR', { error: err });
-    return NextResponse.json({ error: 'Failed to stream file content: ' + err.message }, { status: 500 });
+    return NextResponse.json(
+      {
+        error: 'Failed to stream binary file: ' + (err.message || 'Storage stream error'),
+        fileId: file.id,
+        fileName: file.name,
+      },
+      { status: 502 }
+    );
   }
 }

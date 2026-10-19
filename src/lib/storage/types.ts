@@ -26,7 +26,17 @@ export interface IStorageProvider {
   /**
    * Retrieves a file stream for downloading or previewing
    */
-  getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }>;
+  getStream(
+    storageKey: string,
+    rangeHeader?: string | null
+  ): Promise<{
+    stream: Readable;
+    contentLength?: number;
+    mimeType?: string;
+    status?: number;
+    contentRange?: string;
+    acceptRanges?: string;
+  }>;
 
   /**
    * Deletes a file from storage

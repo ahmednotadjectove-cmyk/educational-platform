@@ -26,11 +26,12 @@ export async function POST(req: NextRequest) {
     }
 
     const driveProvider = storage.getDrive();
+    const origin = req.headers.get('origin') || undefined;
     const result = await driveProvider.createResumableSession(
       fileName,
       mimeType || 'application/octet-stream',
       fileSize || 0,
-      { parentFolderId: folderId || undefined }
+      { parentFolderId: folderId || undefined, origin }
     );
 
     if (result.code === 'DRIVE_AUTH_FAILED') {

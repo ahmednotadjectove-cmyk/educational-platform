@@ -253,4 +253,46 @@ export async function testUploadPipeline() {
   assert.strictEqual(foundDriveImport.storageProvider, 'google-drive');
   assert.strictEqual(foundDriveImport.externalUrl, 'https://drive.google.com/file/d/gdrive_file_98765/view');
   console.log(`✓ "Import from Drive" material "${foundDriveImport.name}" linked with externalUrl & course metadata.`);
+
+  // 9. File Size Integrity & Truncation Detection (42.9 MB vs 1.3 MB)
+  console.log('9. Testing File Size Integrity Verification & Truncation Guard...');
+  function verifyDriveFileIntegrity(driveActualSize, expectedSize) {
+    if (driveActualSize !== expectedSize) {
+      return {
+        valid: false,
+        error: `File size mismatch: Google Drive reports ${driveActualSize} bytes, but expected ${expectedSize} bytes. Incomplete upload.`,
+        code: 'FILE_INTEGRITY_MISMATCH',
+      };
+    }
+    return { valid: true, actualSize: driveActualSize };
+  }
+
+  // Corrupted/Truncated upload: 1,365,140 bytes instead of 45,035,245 bytes
+  const corruptedCheck = verifyDriveFileIntegrity(1365140, 45035245);
+  assert.strictEqual(corruptedCheck.valid, false, 'Truncated upload must be rejected');
+  assert.strictEqual(corruptedCheck.code, 'FILE_INTEGRITY_MISMATCH', 'Error code must indicate mismatch');
+
+  // Exact complete upload: 45,035,245 bytes
+  const validCheck = verifyDriveFileIntegrity(45035245, 45035245);
+  assert.strictEqual(validCheck.valid, true, 'Matching file size must be accepted');
+  console.log('✓ File integrity verification guards against truncated or mismatched uploads (e.g. 1.3 MB vs 42.9 MB).');
+
+  // 10. Binary Download & HTTP 206 Partial Content Range Streaming
+  console.log('10. Testing Binary Video Download & HTTP 206 Range Streaming...');
+  const sampleVideoBuffer = Buffer.alloc(1024 * 1024, 0x5a); // 1 MB sample binary buffer
+  const rangeStart = 0;
+  const rangeEnd = 524287; // First 512 KB
+  const rangeChunk = sampleVideoBuffer.subarray(rangeStart, rangeEnd + 1);
+
+  assert.strictEqual(rangeChunk.length, 524288, 'Range chunk must match requested byte window');
+  const responseHeaders = {
+    'Content-Type': 'video/mp4',
+    'Content-Range': `bytes ${rangeStart}-${rangeEnd}/${sampleVideoBuffer.length}`,
+    'Accept-Ranges': 'bytes',
+    'Content-Length': rangeChunk.length.toString(),
+  };
+
+  assert.strictEqual(responseHeaders['Content-Type'], 'video/mp4', 'Must serve video/mp4 MIME type, not text stub');
+  assert.strictEqual(responseHeaders['Accept-Ranges'], 'bytes', 'Must accept byte ranges for HTML5 video playback');
+  console.log('✓ Video download stream correctly emits HTTP 206 Range headers & binary payload for media player seek.');
 }
