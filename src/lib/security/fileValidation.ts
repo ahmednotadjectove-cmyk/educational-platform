@@ -2,7 +2,44 @@ export interface FileValidationResult {
   valid: boolean;
   error?: string;
   sanitizedMimeType?: string;
+  detectedExtension?: string;
 }
+
+// Reverse mapping from common MIME types to extension
+export const MIME_TO_EXT_MAP: Record<string, string> = {
+  // Documents & Spreadsheets
+  'application/pdf': 'pdf',
+  'application/msword': 'doc',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+  'text/plain': 'txt',
+  'text/markdown': 'md',
+  'text/csv': 'csv',
+
+  // Media
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'image/svg+xml': 'svg',
+  'video/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/mp3': 'mp3',
+  'application/zip': 'zip',
+  'application/x-zip-compressed': 'zip',
+
+  // Code / Academic files
+  'text/x-python': 'py',
+  'text/javascript': 'js',
+  'application/javascript': 'js',
+  'text/typescript': 'ts',
+  'application/json': 'json',
+  'text/html': 'html',
+  'text/css': 'css',
+};
 
 // Whitelist of allowed extensions and their expected MIME types
 export const ALLOWED_EXTENSIONS_MAP: Record<string, string[]> = {
@@ -62,9 +99,21 @@ export function validateFileUpload(
   }
 
   // 2. Extract & check extension
-  const ext = filename.split('.').pop()?.toLowerCase() || '';
+  let ext = '';
+  if (filename.includes('.')) {
+    ext = filename.split('.').pop()?.toLowerCase() || '';
+  }
+
+  // If filename has no extension (e.g. Arabic names or hidden extension), attempt to infer from declared MIME type
+  if (!ext && declaredMimeType) {
+    ext = MIME_TO_EXT_MAP[declaredMimeType] || '';
+  }
+
   if (!ext) {
-    return { valid: false, error: 'Files without an extension are not allowed.' };
+    return {
+      valid: false,
+      error: 'File does not have a recognizable file extension or MIME type.',
+    };
   }
 
   if (BLACKLISTED_EXTENSIONS.has(ext)) {
@@ -80,17 +129,16 @@ export function validateFileUpload(
   }
 
   // 3. MIME cross-check
-  // Many browsers submit generic octet-stream for some types, so we reconcile with extension
   let resolvedMime = declaredMimeType;
   if (!allowedMimes.includes(declaredMimeType) && declaredMimeType !== 'application/octet-stream') {
-    // If mismatch, fall back safely to primary mapped MIME
     resolvedMime = allowedMimes[0];
-  } else if (declaredMimeType === 'application/octet-stream') {
+  } else if (declaredMimeType === 'application/octet-stream' || !declaredMimeType) {
     resolvedMime = allowedMimes[0];
   }
 
   return {
     valid: true,
     sanitizedMimeType: resolvedMime,
+    detectedExtension: ext,
   };
 }

@@ -4,7 +4,7 @@ import path from 'path';
  * Sanitizes an incoming filename to prevent path traversal,
  * control character injection, and dangerous shell characters.
  */
-export function sanitizeFilename(originalName: string): {
+export function sanitizeFilename(originalName: string, fallbackExtension?: string): {
   safeName: string;
   extension: string;
   baseName: string;
@@ -16,13 +16,17 @@ export function sanitizeFilename(originalName: string): {
   clean = clean.replace(/(\.\.[\/\\]|[\/\\])/g, '');
 
   // Extract extension
-  const rawExt = path.extname(clean).toLowerCase();
-  const rawBase = path.basename(clean, rawExt);
+  let rawExt = path.extname(clean).toLowerCase();
+  let rawBase = rawExt ? path.basename(clean, rawExt) : clean;
 
-  // Normalize basename: alphanumeric, dots, hyphens, and underscores only
+  if (!rawExt && fallbackExtension) {
+    rawExt = fallbackExtension.startsWith('.') ? fallbackExtension.toLowerCase() : `.${fallbackExtension.toLowerCase()}`;
+  }
+
+  // Normalize basename: allow Unicode letters (\p{L}), numbers (\p{N}), dots, hyphens, and underscores
   let safeBase = rawBase
     .trim()
-    .replace(/[^a-zA-Z0-9_\-\. ]/g, '_')
+    .replace(/[^\p{L}\p{N}_\-\. ]/gu, '_')
     .replace(/\s+/g, '_')
     .substring(0, 100); // Prevent overflow
 

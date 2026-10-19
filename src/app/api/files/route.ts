@@ -8,6 +8,9 @@ import { storage } from '@/lib/storage';
 import { checkRateLimit } from '@/lib/security/rateLimiter';
 import { logEvent } from '@/lib/security/logger';
 
+export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const courseId = searchParams.get('courseId') || undefined;
@@ -81,8 +84,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
-    // 2. Safe Filename Sanitization
-    const { safeName, extension } = sanitizeFilename(file.name);
+    // 2. Safe Filename Sanitization (preserving Arabic/Unicode and inferred extension)
+    const { safeName, extension } = sanitizeFilename(file.name, validation.detectedExtension);
 
     // 3. Storage Provider Upload
     const buffer = Buffer.from(await file.arrayBuffer());

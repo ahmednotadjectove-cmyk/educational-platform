@@ -8,12 +8,15 @@ export default function GoogleDriveSyncView() {
   const [isLoading, setIsLoading] = useState(true);
   const [isConnecting, setIsConnecting] = useState(false);
 
+  const [authUrl, setAuthUrl] = useState<string | null>(null);
+
   const fetchSettings = async () => {
     setIsLoading(true);
     try {
       const res = await fetch('/api/drive/auth');
       const data = await res.json();
       setSettings(data.settings);
+      setAuthUrl(data.authUrl);
     } catch (e) {
       console.error(e);
     } finally {
@@ -24,6 +27,16 @@ export default function GoogleDriveSyncView() {
   useEffect(() => {
     fetchSettings();
   }, []);
+
+  const handleLiveOAuth = () => {
+    if (authUrl && !authUrl.includes('client_id=&')) {
+      window.location.href = authUrl;
+    } else {
+      alert(
+        'Google OAuth Client ID is not configured in Vercel environment variables. Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel, or use the Demo Simulation mode.'
+      );
+    }
+  };
 
   const handleConnectMock = async () => {
     setIsConnecting(true);
@@ -101,7 +114,7 @@ export default function GoogleDriveSyncView() {
           </div>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           {settings?.connected ? (
             <button
               onClick={handleDisconnect}
@@ -112,14 +125,25 @@ export default function GoogleDriveSyncView() {
               <span>Disconnect Drive</span>
             </button>
           ) : (
-            <button
-              onClick={handleConnectMock}
-              disabled={isConnecting}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-glow-sm transition-all flex items-center gap-2"
-            >
-              <Cloud className="w-4 h-4" />
-              <span>Connect Google Drive (OAuth)</span>
-            </button>
+            <>
+              <button
+                onClick={handleLiveOAuth}
+                disabled={isConnecting}
+                className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-glow-sm transition-all flex items-center gap-2"
+                title="Connect via official Google OAuth 2.0"
+              >
+                <Cloud className="w-4 h-4" />
+                <span>Authorize with Google (Live OAuth)</span>
+              </button>
+              <button
+                onClick={handleConnectMock}
+                disabled={isConnecting}
+                className="px-3.5 py-2.5 rounded-xl bg-nexora-charcoal/80 hover:bg-white/10 text-gray-300 text-xs font-medium border border-white/10 transition-all flex items-center gap-2"
+                title="Connect in simulated mode without Google Cloud credentials"
+              >
+                <span>Demo Simulation Mode</span>
+              </button>
+            </>
           )}
         </div>
       </div>

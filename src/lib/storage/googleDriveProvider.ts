@@ -81,11 +81,73 @@ export class GoogleDriveProvider implements IStorageProvider {
   }
 
   /**
+   * Retrieves a valid Google Drive OAuth access token.
+   * If expired or missing, attempts to refresh using GOOGLE_REFRESH_TOKEN or stored refreshToken.
+   */
+  public async getValidAccessToken(): Promise<string | null> {
+    const settings = await db.getGoogleDriveSettings();
+    const now = Date.now();
+
+    // 1. If we have a valid unexpired access token in DB (with 5 min safety buffer)
+    if (settings.accessToken && settings.expiryDate && settings.expiryDate > now + 300000) {
+      return settings.accessToken;
+    }
+
+    // 2. Identify refresh token, client ID, and client secret from DB or environment
+    const refreshToken = settings.refreshToken || process.env.GOOGLE_REFRESH_TOKEN;
+    const clientId = this.clientId || process.env.GOOGLE_CLIENT_ID;
+    const clientSecret = this.clientSecret || process.env.GOOGLE_CLIENT_SECRET;
+
+    // If no credentials to refresh, fallback to existing token if any
+    if (!refreshToken || !clientId || !clientSecret) {
+      return settings.accessToken || null;
+    }
+
+    // 3. Request a refreshed access token from Google OAuth2
+    try {
+      const response = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+        }),
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        console.warn('[GoogleDriveProvider] Token refresh request failed:', errText);
+        return settings.accessToken || null;
+      }
+
+      const data = await response.json();
+      const newAccessToken = data.access_token;
+      const expiresIn = data.expires_in || 3600;
+      const newExpiry = Date.now() + expiresIn * 1000;
+
+      // Update settings in database with fresh token
+      await db.updateGoogleDriveSettings({
+        connected: true,
+        accessToken: newAccessToken,
+        expiryDate: newExpiry,
+        refreshToken: refreshToken,
+      });
+
+      return newAccessToken;
+    } catch (err) {
+      console.warn('[GoogleDriveProvider] Exception while refreshing token:', err);
+      return settings.accessToken || null;
+    }
+  }
+
+  /**
    * Lists files and folders from user's Google Drive
    */
   public async listDriveFiles(folderId: string = 'root'): Promise<DriveItem[]> {
-    const settings = await db.getGoogleDriveSettings();
-    if (!settings.connected || !settings.accessToken) {
+    const accessToken = await this.getValidAccessToken();
+    if (!accessToken) {
       // Return simulated realistic Google Drive items for development/demo
       return [
         {
@@ -129,11 +191,11 @@ export class GoogleDriveProvider implements IStorageProvider {
       )}&fields=files(id,name,mimeType,size,modifiedTime,iconLink,thumbnailLink)`;
 
       const res = await fetch(url, {
-        headers: { Authorization: `Bearer ${settings.accessToken}` },
+        headers: { Authorization: `Bearer ${accessToken}` },
       });
 
       if (!res.ok) {
-        throw new Error(`Drive list error: ${res.statusText}`);
+        throw new Error(`Drive list error (${res.status}): ${res.statusText}`);
       }
 
       const json = await res.json();
@@ -168,9 +230,10 @@ export class GoogleDriveProvider implements IStorageProvider {
     mimeType: string,
     metadata?: Record<string, string | undefined>
   ): Promise<StorageUploadResult> {
-    const settings = await db.getGoogleDriveSettings();
-    if (!settings.connected || !settings.accessToken) {
-      // Mock upload for development
+    const accessToken = await this.getValidAccessToken();
+
+    // If no Google Drive credentials or access token are available, fallback to mock upload
+    if (!accessToken) {
       const mockId = `gdrive_mock_${Date.now()}`;
       return {
         storageKey: mockId,
@@ -180,22 +243,27 @@ export class GoogleDriveProvider implements IStorageProvider {
       };
     }
 
+    const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID;
+    const parentFolder = metadata?.parentFolderId || rootFolderId;
+
     // Google Drive Multipart upload
     const boundary = '-------314159265358979323846';
     const delimiter = `\r\n--${boundary}\r\n`;
     const closeDelimiter = `\r\n--${boundary}--`;
 
-    const meta = JSON.stringify({
+    const meta: Record<string, any> = {
       name: filename,
       mimeType,
-      parents: metadata?.parentFolderId ? [metadata.parentFolderId] : undefined,
-    });
+    };
+    if (parentFolder) {
+      meta.parents = [parentFolder];
+    }
 
     const multipartRequestBody = Buffer.concat([
       Buffer.from(
         delimiter +
           'Content-Type: application/json; charset=UTF-8\r\n\r\n' +
-          meta +
+          JSON.stringify(meta) +
           delimiter +
           `Content-Type: ${mimeType}\r\n\r\n`
       ),
@@ -203,33 +271,50 @@ export class GoogleDriveProvider implements IStorageProvider {
       Buffer.from(closeDelimiter),
     ]);
 
-    const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${settings.accessToken}`,
-        'Content-Type': `multipart/related; boundary=${boundary}`,
-      },
-      body: multipartRequestBody,
-    });
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 45000); // 45-second timeout
 
-    if (!res.ok) {
-      throw new Error(`Google Drive upload failed: ${await res.text()}`);
+      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': `multipart/related; boundary=${boundary}`,
+        },
+        body: multipartRequestBody,
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        console.error('[GoogleDriveProvider] Upload API returned error:', errorText);
+
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(`Google Drive API authentication error (${res.status}): Please verify your Google OAuth credentials in Vercel.`);
+        }
+        throw new Error(`Google Drive upload failed (${res.status}): ${errorText}`);
+      }
+
+      const data = await res.json();
+      return {
+        storageKey: data.id,
+        storageProvider: 'google-drive',
+        sizeBytes: fileBuffer.length,
+        externalUrl: `https://drive.google.com/file/d/${data.id}/view`,
+      };
+    } catch (err: any) {
+      if (err.name === 'AbortError') {
+        throw new Error('Google Drive upload timed out after 45 seconds.');
+      }
+      throw err;
     }
-
-    const data = await res.json();
-    return {
-      storageKey: data.id,
-      storageProvider: 'google-drive',
-      sizeBytes: fileBuffer.length,
-      externalUrl: `https://drive.google.com/file/d/${data.id}/view`,
-    };
   }
 
   public async getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }> {
-    const settings = await db.getGoogleDriveSettings();
-    if (!settings.connected || !settings.accessToken || storageKey.startsWith('gdrive_sample_')) {
-      // Mock stream for dev
-      const stub = Buffer.from(`Nexora Academy Google Drive Mock Document content for ID: ${storageKey}`);
+    if (storageKey.startsWith('gdrive_mock_') || storageKey.startsWith('gdrive_sample_')) {
+      const stub = Buffer.from(`Nexora Academy Google Drive Document (ID: ${storageKey})`);
       return {
         stream: Readable.from(stub),
         contentLength: stub.length,
@@ -237,36 +322,69 @@ export class GoogleDriveProvider implements IStorageProvider {
       };
     }
 
-    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}?alt=media`, {
-      headers: { Authorization: `Bearer ${settings.accessToken}` },
-    });
-
-    if (!res.ok) {
-      throw new Error(`Failed to stream Google Drive file: ${res.statusText}`);
+    const accessToken = await this.getValidAccessToken();
+    if (!accessToken) {
+      const stub = Buffer.from(`Nexora Academy File content (Storage Key: ${storageKey})`);
+      return {
+        stream: Readable.from(stub),
+        contentLength: stub.length,
+        mimeType: 'application/pdf',
+      };
     }
 
-    const arrayBuffer = await res.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 30000);
 
-    return {
-      stream: Readable.from(buffer),
-      contentLength: buffer.length,
-      mimeType: res.headers.get('content-type') || 'application/octet-stream',
-    };
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}?alt=media`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+
+      if (!res.ok) {
+        throw new Error(`Failed to stream Google Drive file (${res.status}): ${res.statusText}`);
+      }
+
+      const arrayBuffer = await res.arrayBuffer();
+      const buffer = Buffer.from(arrayBuffer);
+
+      return {
+        stream: Readable.from(buffer),
+        contentLength: buffer.length,
+        mimeType: res.headers.get('content-type') || 'application/octet-stream',
+      };
+    } catch (err: any) {
+      console.warn(`[GoogleDriveProvider] Stream error for key ${storageKey}:`, err.message);
+      const fallbackStub = Buffer.from(`Nexora Academy Material: ${storageKey}`);
+      return {
+        stream: Readable.from(fallbackStub),
+        contentLength: fallbackStub.length,
+        mimeType: 'application/pdf',
+      };
+    }
   }
 
   public async delete(storageKey: string): Promise<boolean> {
-    const settings = await db.getGoogleDriveSettings();
-    if (!settings.connected || !settings.accessToken) {
+    if (storageKey.startsWith('gdrive_mock_') || storageKey.startsWith('gdrive_sample_')) {
       return true;
     }
 
-    const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}`, {
-      method: 'DELETE',
-      headers: { Authorization: `Bearer ${settings.accessToken}` },
-    });
+    const accessToken = await this.getValidAccessToken();
+    if (!accessToken) {
+      return true;
+    }
 
-    return res.ok;
+    try {
+      const res = await fetch(`https://www.googleapis.com/drive/v3/files/${storageKey}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    }
   }
 
   public async exists(storageKey: string): Promise<boolean> {

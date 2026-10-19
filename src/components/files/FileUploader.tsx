@@ -35,10 +35,20 @@ export default function FileUploader({
     }
   };
 
+  const MAX_VERCEL_PAYLOAD_BYTES = 4.5 * 1024 * 1024; // 4.5 MB Vercel Serverless payload limit
+  const isOversizedForVercel = !!file && file.size > MAX_VERCEL_PAYLOAD_BYTES;
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) {
       setErrorMessage('Please select a file to upload.');
+      return;
+    }
+
+    if (isOversizedForVercel) {
+      setErrorMessage(
+        `File size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds Vercel's 4.5 MB direct upload limit. To add large academic resources, please upload to your Google Drive and import directly via the Google Drive tab.`
+      );
       return;
     }
 
@@ -56,14 +66,41 @@ export default function FileUploader({
     formData.append('tags', tags);
 
     try {
-      const res = await fetch('/api/files', {
-        method: 'POST',
-        body: formData,
-      });
+      let res: Response;
+      try {
+        res = await fetch('/api/files', {
+          method: 'POST',
+          body: formData,
+        });
+      } catch (netErr: any) {
+        if (file.size > 4 * 1024 * 1024) {
+          throw new Error(
+            `Connection terminated by serverless gateway (Failed to fetch). The file size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds Vercel's 4.5 MB payload limit. Please compress the file or use Google Drive Import.`
+          );
+        }
+        throw new Error(
+          'Network connection error (Failed to fetch). Please check your internet connection or server availability.'
+        );
+      }
 
-      const data = await res.json();
+      let data: any = {};
+      try {
+        const text = await res.text();
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = { error: `Server returned non-JSON response (${res.status}: ${res.statusText})` };
+      }
+
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to upload file');
+        if (res.status === 413) {
+          throw new Error(
+            `Payload Too Large (413): File (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds Vercel's 4.5 MB limit. Please use Google Drive Import.`
+          );
+        }
+        if (res.status === 504) {
+          throw new Error('Gateway Timeout (504): The serverless function took too long to complete. Please try a smaller file or Google Drive Import.');
+        }
+        throw new Error(data.error || `Upload failed with status code ${res.status}`);
       }
 
       onSuccess();
@@ -100,7 +137,16 @@ export default function FileUploader({
         {errorMessage && (
           <div className="my-4 p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMessage}</span>
+            <span className="leading-relaxed">{errorMessage}</span>
+          </div>
+        )}
+
+        {isOversizedForVercel && (
+          <div className="my-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-300 text-xs flex items-start gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-400" />
+            <p className="leading-relaxed">
+              <strong>Vercel Serverless Limit Warning:</strong> File is {(file.size / (1024 * 1024)).toFixed(1)} MB. Vercel terminates direct HTTP payloads over <strong>4.5 MB</strong> with <em>Failed to fetch</em>. Please upload this file to Google Drive and use the <strong>Import from Drive</strong> tab.
+            </p>
           </div>
         )}
 
@@ -134,11 +180,11 @@ export default function FileUploader({
 
             {file ? (
               <div className="flex items-center justify-center gap-3">
-                <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+                <CheckCircle2 className={`w-6 h-6 ${isOversizedForVercel ? 'text-amber-400' : 'text-emerald-400'}`} />
                 <div className="text-left">
-                  <p className="text-xs font-semibold text-white">{file.name}</p>
+                  <p className="text-xs font-semibold text-white break-all">{file.name}</p>
                   <p className="text-[11px] text-gray-400">
-                    {(file.size / (1024 * 1024)).toFixed(2)} MB • {file.type || 'Custom format'}
+                    {(file.size / (1024 * 1024)).toFixed(2)} MB • {file.type || 'Academic document'}
                   </p>
                 </div>
               </div>
@@ -149,7 +195,7 @@ export default function FileUploader({
                   Click to browse or drag & drop material here
                 </p>
                 <p className="text-[11px] text-nexora-subtext mt-1">
-                  Supported: PDF, PPTX, DOCX, Code (.py, .js), Media (.mp4, .png), ZIP (Max 50MB)
+                  Supported: PDF, PPTX, DOCX, Code (.py, .js), Media (.mp4, .png), ZIP (Max 4.5MB direct upload)
                 </p>
               </div>
             )}
@@ -164,27 +210,37 @@ export default function FileUploader({
               <button
                 type="button"
                 onClick={() => setStorageTarget('local')}
-                className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs font-medium transition-all ${
+                className={`p-3 rounded-xl border flex flex-col items-start gap-1 text-xs font-medium transition-all ${
                   storageTarget === 'local'
                     ? 'bg-orange-500/10 border-nexora-orange text-white shadow-glow-sm'
                     : 'bg-nexora-charcoal/40 border-white/5 text-gray-400 hover:text-white'
                 }`}
               >
-                <HardDrive className="w-4 h-4 text-emerald-400" />
-                <span>Local Server Disk</span>
+                <div className="flex items-center gap-2">
+                  <HardDrive className="w-4 h-4 text-emerald-400" />
+                  <span className="font-semibold">Local Server Disk</span>
+                </div>
+                <span className="text-[10px] text-nexora-subtext text-left">
+                  Temporary /tmp storage (Fast)
+                </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setStorageTarget('google-drive')}
-                className={`p-3 rounded-xl border flex items-center gap-2.5 text-xs font-medium transition-all ${
+                className={`p-3 rounded-xl border flex flex-col items-start gap-1 text-xs font-medium transition-all ${
                   storageTarget === 'google-drive'
                     ? 'bg-orange-500/10 border-nexora-orange text-white shadow-glow-sm'
                     : 'bg-nexora-charcoal/40 border-white/5 text-gray-400 hover:text-white'
                 }`}
               >
-                <Cloud className="w-4 h-4 text-blue-400" />
-                <span>Google Drive v3 API</span>
+                <div className="flex items-center gap-2">
+                  <Cloud className="w-4 h-4 text-blue-400" />
+                  <span className="font-semibold">Google Drive v3 API</span>
+                </div>
+                <span className="text-[10px] text-nexora-subtext text-left">
+                  Permanent Cloud Storage
+                </span>
               </button>
             </div>
           </div>
@@ -235,7 +291,7 @@ export default function FileUploader({
             </button>
             <button
               type="submit"
-              disabled={isUploading || !file}
+              disabled={isUploading || !file || isOversizedForVercel}
               className="px-5 py-2 rounded-xl bg-nexora-orange hover:bg-orange-600 disabled:opacity-50 text-white text-xs font-semibold shadow-glow-sm hover:shadow-glow-md transition-all flex items-center gap-2"
             >
               {isUploading ? (
