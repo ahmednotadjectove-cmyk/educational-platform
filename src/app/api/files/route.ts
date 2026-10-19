@@ -42,31 +42,67 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const user = await getSessionUser(req);
-  if (!user) {
-    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
-  }
-
-  // Rate limit upload attempts
-  const rateLimit = checkRateLimit(`upload_${user.id}`, 20, 60000);
-  if (!rateLimit.allowed) {
-    return NextResponse.json(
-      { error: `Too many upload requests. Try again in ${rateLimit.resetInSeconds} seconds.` },
-      { status: 429 }
-    );
-  }
-
   try {
-    const formData = await req.formData();
-    const file = formData.get('file') as File | null;
-    const courseId = formData.get('courseId') as string | null;
-    const folderId = (formData.get('folderId') as string | null) || null;
-    const isRestricted = formData.get('isRestricted') === 'true';
-    const storageTarget = (formData.get('storageTarget') as 'local' | 'google-drive') || 'local';
-    const tagsRaw = formData.get('tags') as string | null;
-    const tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
+    const user = await getSessionUser(req);
+    if (!user) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
 
-    if (!file || !courseId) {
+    // Rate limit upload attempts
+    const rateLimit = checkRateLimit(`upload_${user.id}`, 30, 60000);
+    if (!rateLimit.allowed) {
+      return NextResponse.json(
+        { error: `Too many upload requests. Try again in ${rateLimit.resetInSeconds} seconds.` },
+        { status: 429 }
+      );
+    }
+
+    let fileBuffer: Buffer;
+    let fileName: string;
+    let fileType: string;
+    let fileSize: number;
+    let courseId: string;
+    let folderId: string | null = null;
+    let isRestricted = false;
+    let storageTarget: 'local' | 'google-drive' = 'local';
+    let tags: string[] = [];
+
+    const contentType = req.headers.get('content-type') || '';
+
+    if (contentType.includes('application/json')) {
+      const json = await req.json();
+      fileName = json.fileName;
+      fileType = json.fileType || 'application/octet-stream';
+      fileSize = json.fileSize || 0;
+      courseId = json.courseId;
+      folderId = json.folderId || null;
+      isRestricted = !!json.isRestricted;
+      storageTarget = json.storageTarget || 'local';
+      tags = Array.isArray(json.tags)
+        ? json.tags
+        : typeof json.tags === 'string'
+        ? json.tags.split(',').map((t: string) => t.trim()).filter(Boolean)
+        : [];
+      fileBuffer = Buffer.from(json.fileData, 'base64');
+    } else {
+      const formData = await req.formData();
+      const file = formData.get('file') as File | null;
+      if (!file) {
+        return NextResponse.json({ error: 'File is required' }, { status: 400 });
+      }
+      fileName = file.name;
+      fileType = file.type || 'application/octet-stream';
+      fileSize = file.size;
+      courseId = formData.get('courseId') as string;
+      folderId = (formData.get('folderId') as string | null) || null;
+      isRestricted = formData.get('isRestricted') === 'true';
+      storageTarget = (formData.get('storageTarget') as 'local' | 'google-drive') || 'local';
+      const tagsRaw = formData.get('tags') as string | null;
+      tags = tagsRaw ? tagsRaw.split(',').map((t) => t.trim()).filter(Boolean) : [];
+      fileBuffer = Buffer.from(await file.arrayBuffer());
+    }
+
+    if (!fileName || !courseId) {
       return NextResponse.json({ error: 'File and Course ID are required.' }, { status: 400 });
     }
 
@@ -79,31 +115,30 @@ export async function POST(req: NextRequest) {
     }
 
     // 1. Validation
-    const validation = validateFileUpload(file.name, file.type, file.size);
+    const validation = validateFileUpload(fileName, fileType, fileSize);
     if (!validation.valid) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
     // 2. Safe Filename Sanitization (preserving Arabic/Unicode and inferred extension)
-    const { safeName, extension } = sanitizeFilename(file.name, validation.detectedExtension);
+    const { safeName, extension } = sanitizeFilename(fileName, validation.detectedExtension);
 
     // 3. Storage Provider Upload
-    const buffer = Buffer.from(await file.arrayBuffer());
     const provider = storage.getProvider(storageTarget);
     const uploadMetadata: Record<string, string> = { courseId };
     if (folderId) uploadMetadata.parentFolderId = folderId;
 
-    const uploadResult = await provider.upload(buffer, safeName, validation.sanitizedMimeType!, uploadMetadata);
+    const uploadResult = await provider.upload(fileBuffer, safeName, validation.sanitizedMimeType!, uploadMetadata);
 
     // 4. Record to Database
     const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
     const newFile = await db.addFile({
       id: fileId,
       name: safeName,
-      originalName: file.name,
+      originalName: fileName,
       extension,
       mimeType: validation.sanitizedMimeType!,
-      sizeBytes: file.size,
+      sizeBytes: fileSize,
       courseId,
       folderId: folderId || null,
       uploadedBy: user.id,

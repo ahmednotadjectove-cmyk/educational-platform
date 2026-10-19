@@ -55,31 +55,46 @@ export default function FileUploader({
     setIsUploading(true);
     setErrorMessage(null);
 
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('courseId', course.id);
-    if (currentFolder) {
-      formData.append('folderId', currentFolder.id);
-    }
-    formData.append('isRestricted', isRestricted ? 'true' : 'false');
-    formData.append('storageTarget', storageTarget);
-    formData.append('tags', tags);
-
     try {
+      // Convert file to Base64 to bypass mobile multipart/form-data boundary issues & Vercel edge stream disconnects
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result as string;
+          const commaIndex = result.indexOf(',');
+          resolve(commaIndex !== -1 ? result.substring(commaIndex + 1) : result);
+        };
+        reader.onerror = () => reject(new Error('Failed to read file.'));
+        reader.readAsDataURL(file);
+      });
+
+      const payload = {
+        fileData: base64Data,
+        fileName: file.name,
+        fileType: file.type || 'application/octet-stream',
+        fileSize: file.size,
+        courseId: course.id,
+        folderId: currentFolder ? currentFolder.id : null,
+        isRestricted,
+        storageTarget,
+        tags,
+      };
+
       let res: Response;
       try {
         res = await fetch('/api/files', {
           method: 'POST',
-          body: formData,
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          credentials: 'include',
+          body: JSON.stringify(payload),
         });
       } catch (netErr: any) {
-        if (file.size > 4 * 1024 * 1024) {
-          throw new Error(
-            `Connection terminated by serverless gateway (Failed to fetch). The file size (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds Vercel's 4.5 MB payload limit. Please compress the file or use Google Drive Import.`
-          );
-        }
         throw new Error(
-          'Network connection error (Failed to fetch). Please check your internet connection or server availability.'
+          netErr?.message && !netErr.message.includes('fetch')
+            ? netErr.message
+            : 'Could not reach server. Please check your internet connection and reload.'
         );
       }
 
@@ -88,17 +103,17 @@ export default function FileUploader({
         const text = await res.text();
         data = text ? JSON.parse(text) : {};
       } catch {
-        data = { error: `Server returned non-JSON response (${res.status}: ${res.statusText})` };
+        data = { error: `Server returned status ${res.status} (${res.statusText})` };
       }
 
       if (!res.ok) {
         if (res.status === 413) {
           throw new Error(
-            `Payload Too Large (413): File (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds Vercel's 4.5 MB limit. Please use Google Drive Import.`
+            `Payload Too Large (413): File (${(file.size / (1024 * 1024)).toFixed(1)} MB) exceeds server limit. Please use Google Drive Import.`
           );
         }
         if (res.status === 504) {
-          throw new Error('Gateway Timeout (504): The serverless function took too long to complete. Please try a smaller file or Google Drive Import.');
+          throw new Error('Gateway Timeout (504): The serverless function took too long to complete.');
         }
         throw new Error(data.error || `Upload failed with status code ${res.status}`);
       }
