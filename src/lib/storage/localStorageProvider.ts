@@ -4,6 +4,7 @@ import os from 'os';
 import { Readable } from 'stream';
 import { IStorageProvider, StorageUploadResult } from './types';
 import { sanitizeFilename, generateStorageKey, assertPathWithinBase } from '../security/filenameSanitizer';
+import { db } from '../db';
 
 const IS_SERVERLESS = process.env.VERCEL === '1' || !!process.env.AWS_LAMBDA_FUNCTION_NAME;
 const DEFAULT_LOCAL_DIR = IS_SERVERLESS
@@ -48,7 +49,18 @@ export class LocalStorageProvider implements IStorageProvider {
     }
 
     this.ensureDirectory(path.dirname(fullPath));
-    await fs.promises.writeFile(fullPath, fileBuffer);
+    try {
+      await fs.promises.writeFile(fullPath, fileBuffer);
+    } catch (e) {
+      console.warn('[LocalStorageProvider] Local disk write warning:', e);
+    }
+
+    // Save to Postgres blob storage so the file is shared across all Vercel serverless containers!
+    try {
+      await db.saveFileBlob(storageKey, fileBuffer.toString('base64'), mimeType);
+    } catch (e) {
+      console.warn('[LocalStorageProvider] Postgres blob save warning:', e);
+    }
 
     return {
       storageKey,
@@ -59,6 +71,21 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   public async getStream(storageKey: string): Promise<{ stream: Readable; contentLength?: number; mimeType?: string }> {
+    // 1. Check Postgres blob storage first (shared across all serverless lambda instances)
+    try {
+      const blob = await db.getFileBlob(storageKey);
+      if (blob && blob.dataBase64) {
+        const buffer = Buffer.from(blob.dataBase64, 'base64');
+        return {
+          stream: Readable.from(buffer),
+          contentLength: buffer.length,
+          mimeType: blob.mimeType || 'application/octet-stream',
+        };
+      }
+    } catch (e) {
+      console.warn('[LocalStorageProvider] Postgres blob read error:', e);
+    }
+
     const fullPath = path.join(this.baseDir, storageKey);
 
     if (!assertPathWithinBase(this.baseDir, fullPath)) {

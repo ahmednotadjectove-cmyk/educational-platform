@@ -522,6 +522,35 @@ class Database {
     return this.data.googleDriveSettings;
   }
 
+  public async saveFileBlob(fileId: string, dataBase64: string, mimeType?: string): Promise<void> {
+    if (getPostgresConnectionString()) {
+      return postgresDb.saveFileBlob(fileId, dataBase64, mimeType);
+    }
+    // Local fallback: write to a blobs file
+    const blobDir = path.join(DB_DIR, 'blobs');
+    try {
+      if (!fs.existsSync(blobDir)) fs.mkdirSync(blobDir, { recursive: true });
+      fs.writeFileSync(path.join(blobDir, `${fileId}.blob`), JSON.stringify({ dataBase64, mimeType }));
+    } catch (e) {
+      console.warn('Local blob write warning:', e);
+    }
+  }
+
+  public async getFileBlob(fileId: string): Promise<{ dataBase64: string; mimeType?: string } | null> {
+    if (getPostgresConnectionString()) {
+      return postgresDb.getFileBlob(fileId);
+    }
+    const blobFile = path.join(DB_DIR, 'blobs', `${fileId}.blob`);
+    try {
+      if (fs.existsSync(blobFile)) {
+        return JSON.parse(fs.readFileSync(blobFile, 'utf-8'));
+      }
+    } catch (e) {
+      // ignore
+    }
+    return null;
+  }
+
   public async getSystemStats(): Promise<SystemStats> {
     if (getPostgresConnectionString()) return postgresDb.getSystemStats();
     this.data = this.load();

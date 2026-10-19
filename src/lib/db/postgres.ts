@@ -132,6 +132,15 @@ export async function ensurePostgresTables(): Promise<void> {
     );
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS file_blobs (
+      file_id TEXT PRIMARY KEY,
+      data_base64 TEXT NOT NULL,
+      mime_type TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `;
+
   // Seed default admin if no users exist
   const existingUsers = await sql`SELECT id FROM users LIMIT 1`;
   if (existingUsers.length === 0) {
@@ -704,6 +713,30 @@ export const postgresDb = {
         root_folder_id = EXCLUDED.root_folder_id
     `;
     return merged;
+  },
+
+  // File Blobs (Direct Persistent Storage in Postgres)
+  async saveFileBlob(fileId: string, dataBase64: string, mimeType?: string): Promise<void> {
+    await ensurePostgresTables();
+    const sql = getSql();
+    await sql`
+      INSERT INTO file_blobs (file_id, data_base64, mime_type, created_at)
+      VALUES (${fileId}, ${dataBase64}, ${mimeType || null}, NOW())
+      ON CONFLICT (file_id) DO UPDATE SET
+        data_base64 = EXCLUDED.data_base64,
+        mime_type = EXCLUDED.mime_type
+    `;
+  },
+
+  async getFileBlob(fileId: string): Promise<{ dataBase64: string; mimeType?: string } | null> {
+    await ensurePostgresTables();
+    const sql = getSql();
+    const rows = await sql`SELECT data_base64, mime_type FROM file_blobs WHERE file_id = ${fileId} LIMIT 1`;
+    if (rows.length === 0) return null;
+    return {
+      dataBase64: rows[0].data_base64,
+      mimeType: rows[0].mime_type || undefined,
+    };
   },
 
   // System Stats
