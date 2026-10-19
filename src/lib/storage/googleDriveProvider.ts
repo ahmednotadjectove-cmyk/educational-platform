@@ -225,6 +225,70 @@ export class GoogleDriveProvider implements IStorageProvider {
     }
   }
 
+  /**
+   * Initiates a Google Drive Resumable Upload session.
+   * Returns a direct googleapis.com upload URL for the browser to stream large files (such as 42.9 MB videos)
+   * directly to Google Drive, completely bypassing serverless function payload limits.
+   */
+  public async createResumableSession(
+    filename: string,
+    mimeType: string,
+    fileSize: number,
+    metadata?: Record<string, string | undefined>
+  ): Promise<{ uploadUrl?: string; fallbackChunked?: boolean; error?: string; code?: string }> {
+    const isRealGoogleConfigured = !!process.env.GOOGLE_CLIENT_ID && !!process.env.GOOGLE_CLIENT_SECRET;
+    const accessToken = await this.getValidAccessToken();
+    const isTokenReal = !!accessToken && !accessToken.startsWith('mock_');
+
+    if (!isRealGoogleConfigured || !isTokenReal) {
+      return { fallbackChunked: true };
+    }
+
+    const rootFolderId = process.env.GOOGLE_DRIVE_ROOT_FOLDER_ID;
+    const parentFolder = metadata?.parentFolderId || rootFolderId;
+
+    const meta: Record<string, any> = {
+      name: filename,
+      mimeType,
+    };
+    if (parentFolder) {
+      meta.parents = [parentFolder];
+    }
+
+    try {
+      const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json; charset=UTF-8',
+          'X-Upload-Content-Type': mimeType,
+          'X-Upload-Content-Length': fileSize.toString(),
+        },
+        body: JSON.stringify(meta),
+      });
+
+      if (!res.ok) {
+        const errorText = await res.text();
+        if (res.status === 401 || res.status === 403) {
+          return {
+            error: `Google Drive authorization error (${res.status}): ${errorText}`,
+            code: 'DRIVE_AUTH_FAILED',
+          };
+        }
+        return { fallbackChunked: true };
+      }
+
+      const uploadUrl = res.headers.get('Location');
+      if (!uploadUrl) {
+        return { fallbackChunked: true };
+      }
+
+      return { uploadUrl };
+    } catch (err: any) {
+      return { fallbackChunked: true };
+    }
+  }
+
   public async upload(
     fileBuffer: Buffer,
     filename: string,

@@ -6,8 +6,11 @@ import { sanitizeFilename } from '@/lib/security/filenameSanitizer';
 
 export async function POST(req: NextRequest) {
   const user = await getSessionUser(req);
-  if (!user || user.role === 'student') {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 403 });
+  if (!user) {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
+  if (user.role === 'student') {
+    return NextResponse.json({ error: 'Unauthorized: Students cannot import course materials.' }, { status: 403 });
   }
 
   try {

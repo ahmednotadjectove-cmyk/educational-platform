@@ -3,6 +3,7 @@ import { testRBAC } from './rbac.test.mjs';
 import { testFileSecurity } from './fileSecurity.test.mjs';
 import { testCourseAndFolder } from './courseFolder.test.mjs';
 import { testGoogleDriveIntegration } from './googleDrive.test.mjs';
+import { testUploadPipeline } from './uploadPipeline.test.mjs';
 
 async function runAll() {
   console.log('\n======================================================');
@@ -18,6 +19,7 @@ async function runAll() {
     { name: 'File Security & Validation', fn: testFileSecurity },
     { name: 'Course, Folder & Cascade Management', fn: testCourseAndFolder },
     { name: 'Google Drive Integration & Resilience', fn: testGoogleDriveIntegration },
+    { name: 'End-to-End Upload & Ingestion Pipeline', fn: testUploadPipeline },
   ];
 
   for (const suite of suites) {

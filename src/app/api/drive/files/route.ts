@@ -4,7 +4,10 @@ import { getSessionUser } from '@/lib/auth/session';
 
 export async function GET(req: NextRequest) {
   const user = await getSessionUser(req);
-  if (!user || user.role === 'student') {
+  if (!user) {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
+  if (user.role === 'student') {
     return NextResponse.json({ error: 'Unauthorized to access Google Drive integration.' }, { status: 403 });
   }
 

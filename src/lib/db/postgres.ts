@@ -141,6 +141,17 @@ export async function ensurePostgresTables(): Promise<void> {
     );
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS file_chunks (
+      upload_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      total_chunks INTEGER NOT NULL,
+      data_base64 TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      PRIMARY KEY (upload_id, chunk_index)
+    );
+  `;
+
   // Seed default admin if no users exist
   const existingUsers = await sql`SELECT id FROM users LIMIT 1`;
   if (existingUsers.length === 0) {
@@ -737,6 +748,39 @@ export const postgresDb = {
       dataBase64: rows[0].data_base64,
       mimeType: rows[0].mime_type || undefined,
     };
+  },
+
+  // File Chunks (Resilient Chunked Uploads for Files of Any Size)
+  async saveFileChunk(uploadId: string, chunkIndex: number, totalChunks: number, dataBase64: string): Promise<void> {
+    await ensurePostgresTables();
+    const sql = getSql();
+    await sql`
+      INSERT INTO file_chunks (upload_id, chunk_index, total_chunks, data_base64, created_at)
+      VALUES (${uploadId}, ${chunkIndex}, ${totalChunks}, ${dataBase64}, NOW())
+      ON CONFLICT (upload_id, chunk_index) DO UPDATE SET
+        data_base64 = EXCLUDED.data_base64,
+        created_at = NOW()
+    `;
+  },
+
+  async getFileChunks(uploadId: string): Promise<Array<{ chunkIndex: number; dataBase64: string }>> {
+    await ensurePostgresTables();
+    const sql = getSql();
+    const rows = await sql`
+      SELECT chunk_index, data_base64 FROM file_chunks
+      WHERE upload_id = ${uploadId}
+      ORDER BY chunk_index ASC
+    `;
+    return rows.map((r: any) => ({
+      chunkIndex: Number(r.chunk_index),
+      dataBase64: r.data_base64,
+    }));
+  },
+
+  async deleteFileChunks(uploadId: string): Promise<void> {
+    await ensurePostgresTables();
+    const sql = getSql();
+    await sql`DELETE FROM file_chunks WHERE upload_id = ${uploadId}`;
   },
 
   // System Stats

@@ -551,6 +551,38 @@ class Database {
     return null;
   }
 
+  private chunkMemoryStore = new Map<string, Map<number, string>>();
+
+  public async saveFileChunk(uploadId: string, chunkIndex: number, totalChunks: number, dataBase64: string): Promise<void> {
+    if (getPostgresConnectionString()) {
+      return postgresDb.saveFileChunk(uploadId, chunkIndex, totalChunks, dataBase64);
+    }
+    if (!this.chunkMemoryStore.has(uploadId)) {
+      this.chunkMemoryStore.set(uploadId, new Map());
+    }
+    this.chunkMemoryStore.get(uploadId)!.set(chunkIndex, dataBase64);
+  }
+
+  public async getFileChunks(uploadId: string): Promise<Array<{ chunkIndex: number; dataBase64: string }>> {
+    if (getPostgresConnectionString()) {
+      return postgresDb.getFileChunks(uploadId);
+    }
+    const store = this.chunkMemoryStore.get(uploadId);
+    if (!store) return [];
+    const chunks: Array<{ chunkIndex: number; dataBase64: string }> = [];
+    store.forEach((dataBase64, chunkIndex) => {
+      chunks.push({ chunkIndex, dataBase64 });
+    });
+    return chunks.sort((a, b) => a.chunkIndex - b.chunkIndex);
+  }
+
+  public async deleteFileChunks(uploadId: string): Promise<void> {
+    if (getPostgresConnectionString()) {
+      return postgresDb.deleteFileChunks(uploadId);
+    }
+    this.chunkMemoryStore.delete(uploadId);
+  }
+
   public async getSystemStats(): Promise<SystemStats> {
     if (getPostgresConnectionString()) return postgresDb.getSystemStats();
     this.data = this.load();

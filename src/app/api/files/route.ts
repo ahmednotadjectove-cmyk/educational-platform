@@ -83,7 +83,59 @@ export async function POST(req: NextRequest) {
         : typeof json.tags === 'string'
         ? json.tags.split(',').map((t: string) => t.trim()).filter(Boolean)
         : [];
-      fileBuffer = Buffer.from(json.fileData, 'base64');
+
+      // Direct registration for files streamed directly to Google Drive
+      if (json.driveFileId) {
+        if (!fileName || !courseId) {
+          return NextResponse.json({ error: 'File and Course ID are required.' }, { status: 400 });
+        }
+        if (!(await canUserManageCourse(user, courseId))) {
+          return NextResponse.json(
+            { error: 'Unauthorized: You do not have permission to upload materials to this course.' },
+            { status: 403 }
+          );
+        }
+        const { safeName, extension } = sanitizeFilename(fileName);
+        const fileId = `file_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
+        const newFile = await db.addFile({
+          id: fileId,
+          name: safeName,
+          originalName: fileName,
+          extension: extension || 'bin',
+          mimeType: fileType,
+          sizeBytes: fileSize,
+          courseId,
+          folderId: folderId || null,
+          uploadedBy: user.id,
+          uploaderName: user.name,
+          storageProvider: 'google-drive',
+          storageKey: json.driveFileId,
+          externalUrl: `https://drive.google.com/file/d/${json.driveFileId}/view`,
+          isRestricted,
+          downloadCount: 0,
+          tags,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+
+        await db.addAuditLog({
+          userId: user.id,
+          userName: user.name,
+          action: 'UPLOAD',
+          resourceType: 'FILE',
+          resourceId: newFile.id,
+          details: `Uploaded ${newFile.name} (${(newFile.sizeBytes / (1024 * 1024)).toFixed(1)} MB) to course ${courseId} via Google Drive direct session`,
+        });
+
+        logEvent('INFO', 'FILE_UPLOAD_SUCCESS', {
+          userId: user.id,
+          details: { fileId: newFile.id, name: newFile.name, provider: 'google-drive' },
+        });
+
+        return NextResponse.json({ success: true, file: newFile }, { status: 201 });
+      }
+
+      fileBuffer = Buffer.from(json.fileData || '', 'base64');
     } else {
       const formData = await req.formData();
       const file = formData.get('file') as File | null;

@@ -81,7 +81,7 @@ export const BLACKLISTED_EXTENSIONS = new Set([
   'msi', 'scr', 'pif', 'com', 'hta', 'cpl', 'jar', 'reg',
 ]);
 
-const DEFAULT_MAX_SIZE_BYTES = 50 * 1024 * 1024; // 50MB default
+const DEFAULT_MAX_SIZE_BYTES = 250 * 1024 * 1024; // 250MB for video lectures & datasets
 
 export function validateFileUpload(
   filename: string,
