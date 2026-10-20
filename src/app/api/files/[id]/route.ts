@@ -45,6 +45,9 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
   if (typeof body.name === 'string' && body.name.trim()) {
     updates.name = body.name.trim();
   }
+  if (body.folderId !== undefined) {
+    updates.folderId = body.folderId === 'null' || !body.folderId ? null : body.folderId;
+  }
 
   const updatedFile = await db.updateFile(params.id, updates);
 

@@ -35,6 +35,10 @@ export default function FileUploader({
   // Tabs: 'upload' | 'drive-import'
   const [activeTab, setActiveTab] = useState<'upload' | 'drive-import'>('upload');
 
+  // Course Folders & Target Folder
+  const [availableFolders, setAvailableFolders] = useState<Folder[]>([]);
+  const [targetFolderId, setTargetFolderId] = useState<string | null>(currentFolder?.id || null);
+
   // File Upload State
   const [file, setFile] = useState<File | null>(null);
   const [storageTarget, setStorageTarget] = useState<'local' | 'google-drive'>('local');
@@ -68,6 +72,20 @@ export default function FileUploader({
       loadDriveFiles();
     }
   }, [activeTab]);
+
+  // Load available course folders for folder selection
+  useEffect(() => {
+    const fetchFolders = async () => {
+      try {
+        const res = await fetch(`/api/folders?courseId=${course.id}`);
+        const data = await res.json();
+        setAvailableFolders(data.folders || []);
+      } catch (e) {
+        console.error('Failed to load course folders in uploader:', e);
+      }
+    };
+    fetchFolders();
+  }, [course.id]);
 
   const loadDriveFiles = async () => {
     setIsDriveLoading(true);
@@ -104,7 +122,7 @@ export default function FileUploader({
           mimeType: selectedDriveItem.mimeType,
           sizeBytes: selectedDriveItem.size || 1024 * 512,
           courseId: course.id,
-          folderId: currentFolder?.id || null,
+          folderId: targetFolderId || null,
           isRestricted,
           tags: tags ? tags.split(',').map((t) => t.trim()).filter(Boolean) : ['Google Drive'],
         }),
@@ -240,7 +258,7 @@ export default function FileUploader({
                       fileType: file.type || 'application/octet-stream',
                       fileSize: file.size,
                       courseId: course.id,
-                      folderId: currentFolder ? currentFolder.id : null,
+                      folderId: targetFolderId || null,
                       isRestricted,
                       storageTarget: 'google-drive',
                       tags,
@@ -323,7 +341,7 @@ export default function FileUploader({
               fileType: file.type || 'application/octet-stream',
               fileSize: file.size,
               courseId: course.id,
-              folderId: currentFolder ? currentFolder.id : null,
+              folderId: targetFolderId || null,
               isRestricted,
               storageTarget,
               tags,
@@ -377,7 +395,7 @@ export default function FileUploader({
           fileType: file.type || 'application/octet-stream',
           fileSize: file.size,
           courseId: course.id,
-          folderId: currentFolder ? currentFolder.id : null,
+          folderId: targetFolderId || null,
           isRestricted,
           storageTarget,
           tags,
@@ -428,7 +446,13 @@ export default function FileUploader({
             </h3>
             <p className="text-xs text-nexora-subtext mt-0.5">
               Course: <span className="text-gray-300 font-semibold">{course.code}</span>
-              {currentFolder && ` / Folder: ${currentFolder.name}`}
+              {' • '}
+              Destination:{' '}
+              <span className="text-nexora-orange font-semibold">
+                {targetFolderId
+                  ? availableFolders.find((f) => f.id === targetFolderId)?.name || 'Folder'
+                  : 'Course Root'}
+              </span>
             </p>
           </div>
           <button
@@ -589,6 +613,32 @@ export default function FileUploader({
                 </div>
               </div>
             )}
+
+            {/* Target Folder Selection */}
+            <div>
+              <label className="text-xs font-semibold text-gray-300 block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <FolderIcon className="w-3.5 h-3.5 text-nexora-orange" />
+                  <span>Destination Folder</span>
+                </span>
+                <span className="text-[10px] text-nexora-subtext">
+                  {targetFolderId ? 'Selected folder' : 'Course root'}
+                </span>
+              </label>
+              <select
+                disabled={isUploading}
+                value={targetFolderId || ''}
+                onChange={(e) => setTargetFolderId(e.target.value ? e.target.value : null)}
+                className="w-full px-3 py-2.5 rounded-xl bg-nexora-charcoal/80 border border-white/10 text-xs text-white focus:outline-none focus:border-nexora-orange/60 transition-all cursor-pointer"
+              >
+                <option value="">📁 Course Root (Top Level Materials)</option>
+                {availableFolders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    📁 {f.name} ({f.itemCount} {f.itemCount === 1 ? 'item' : 'items'})
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {/* Storage Target Selection */}
             <div>
@@ -804,6 +854,32 @@ export default function FileUploader({
                 <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" />
               </div>
             )}
+
+            {/* Target Folder Selection for Drive Import */}
+            <div>
+              <label className="text-xs font-semibold text-gray-300 block mb-1.5 flex items-center justify-between">
+                <span className="flex items-center gap-1.5">
+                  <FolderIcon className="w-3.5 h-3.5 text-blue-400" />
+                  <span>Destination Folder</span>
+                </span>
+                <span className="text-[10px] text-nexora-subtext">
+                  {targetFolderId ? 'Selected folder' : 'Course root'}
+                </span>
+              </label>
+              <select
+                disabled={isDriveImporting}
+                value={targetFolderId || ''}
+                onChange={(e) => setTargetFolderId(e.target.value ? e.target.value : null)}
+                className="w-full px-3 py-2.5 rounded-xl bg-nexora-charcoal/80 border border-white/10 text-xs text-white focus:outline-none focus:border-blue-500/60 transition-all cursor-pointer"
+              >
+                <option value="">📁 Course Root (Top Level Materials)</option>
+                {availableFolders.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    📁 {f.name} ({f.itemCount} {f.itemCount === 1 ? 'item' : 'items'})
+                  </option>
+                ))}
+              </select>
+            </div>
 
             {/* Access Restriction Toggle */}
             <div className="p-3 rounded-xl bg-nexora-charcoal/40 border border-white/5 flex items-center justify-between">

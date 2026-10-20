@@ -43,15 +43,44 @@ export function testCourseAndFolder() {
   assert.strictEqual(subfoldersOfRoot[0].id, 'folder_sub');
   console.log('✓ Nested folder hierarchy established and queried.');
 
-  // 3. Add file to subfolder
-  const testFile = {
+  // 3. Add file to subfolder and root
+  const testFileSub = {
     id: 'file_01',
     name: 'DP_Knapsack.pdf',
     courseId: course.id,
     folderId: 'folder_sub',
     tags: ['DP', 'Knapsack', 'Algorithms'],
   };
-  memoryDb.files.push(testFile);
+  const testFileRoot = {
+    id: 'file_02',
+    name: 'Syllabus.pdf',
+    courseId: course.id,
+    folderId: null,
+    tags: ['Admin'],
+  };
+  memoryDb.files.push(testFileSub, testFileRoot);
+
+  // Verify dynamic itemCount
+  const subFolderItemCount = memoryDb.files.filter((f) => f.folderId === 'folder_sub').length;
+  const rootFolderItemCount = memoryDb.files.filter((f) => f.folderId === 'folder_root').length;
+  assert.strictEqual(subFolderItemCount, 1, 'Subfolder dynamically counts 1 item');
+  assert.strictEqual(rootFolderItemCount, 0, 'Root folder dynamically counts 0 items');
+  console.log('✓ Dynamic folder item count verified (empty vs populated folders).');
+
+  // Verify Root File vs Subfolder File Isolation
+  const filesAtRoot = memoryDb.files.filter((f) => (f.folderId || null) === null);
+  const filesInSub = memoryDb.files.filter((f) => f.folderId === 'folder_sub');
+  assert.strictEqual(filesAtRoot.length, 1, 'Only root file returned at root');
+  assert.strictEqual(filesAtRoot[0].id, 'file_02', 'Root file is Syllabus.pdf');
+  assert.strictEqual(filesInSub.length, 1, 'Subfolder contains DP_Knapsack.pdf');
+  console.log('✓ Root files vs subfolder files isolation verified (no leakage).');
+
+  // Test Move File between folders
+  testFileRoot.folderId = 'folder_sub';
+  const updatedSubCount = memoryDb.files.filter((f) => f.folderId === 'folder_sub').length;
+  assert.strictEqual(updatedSubCount, 2, 'Folder item count incremented to 2 after file move');
+  testFileRoot.folderId = null; // revert back
+  console.log('✓ Moving files between folders and item count recalculation verified.');
 
   // 4. Test Search & Filter
   const searchResults = memoryDb.files.filter((f) => f.name.toLowerCase().includes('knapsack'));

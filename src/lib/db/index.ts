@@ -348,13 +348,21 @@ class Database {
     if (parentFolderId !== undefined) {
       result = result.filter((f) => (f.parentFolderId || null) === (parentFolderId || null));
     }
-    return result;
+    return result.map((f) => ({
+      ...f,
+      itemCount: this.data.files.filter((file) => file.folderId === f.id).length,
+    }));
   }
 
   public async getFolderById(id: string): Promise<Folder | undefined> {
     if (getPostgresConnectionString()) return postgresDb.getFolderById(id);
     this.data = this.load();
-    return this.data.folders.find((f) => f.id === id);
+    const folder = this.data.folders.find((f) => f.id === id);
+    if (!folder) return undefined;
+    return {
+      ...folder,
+      itemCount: this.data.files.filter((file) => file.folderId === folder.id).length,
+    };
   }
 
   public async addFolder(folder: Folder): Promise<Folder> {
@@ -443,7 +451,20 @@ class Database {
     this.data = this.load();
     const file = this.data.files.find((f) => f.id === fileId);
     if (file) {
+      const oldFolderId = file.folderId;
       Object.assign(file, updates, { updatedAt: new Date().toISOString() });
+      if (oldFolderId && oldFolderId !== file.folderId) {
+        const oldFolder = this.data.folders.find((f) => f.id === oldFolderId);
+        if (oldFolder) {
+          oldFolder.itemCount = this.data.files.filter((f) => f.folderId === oldFolderId).length;
+        }
+      }
+      if (file.folderId) {
+        const newFolder = this.data.folders.find((f) => f.id === file.folderId);
+        if (newFolder) {
+          newFolder.itemCount = this.data.files.filter((f) => f.folderId === file.folderId).length;
+        }
+      }
       this.persist();
     }
     return file;

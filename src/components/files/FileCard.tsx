@@ -17,6 +17,7 @@ import {
   Trash2,
   Cloud,
   HardDrive,
+  FolderInput,
 } from 'lucide-react';
 
 interface FileCardProps {
@@ -25,6 +26,7 @@ interface FileCardProps {
   onDownload: (file: FileItem) => void;
   onToggleRestricted?: (file: FileItem) => void;
   onDelete?: (file: FileItem) => void;
+  onMove?: (file: FileItem) => void;
   canManage?: boolean;
 }
 
@@ -34,6 +36,7 @@ export default function FileCard({
   onDownload,
   onToggleRestricted,
   onDelete,
+  onMove,
   canManage = false,
 }: FileCardProps) {
   const getFileIcon = (ext: string) => {
@@ -184,6 +187,16 @@ export default function FileCard({
 
           {canManage && (
             <>
+              {onMove && (
+                <button
+                  onClick={() => onMove(file)}
+                  title="Move to folder"
+                  className="p-1.5 rounded-lg hover:bg-white/10 text-gray-400 hover:text-nexora-orange transition-all"
+                >
+                  <FolderInput className="w-3.5 h-3.5" />
+                </button>
+              )}
+
               {onToggleRestricted && (
                 <button
                   onClick={() => onToggleRestricted(file)}

@@ -480,23 +480,54 @@ export const postgresDb = {
     let rows: any[];
     if (courseId && parentFolderId !== undefined) {
       if (parentFolderId === null) {
-        rows = await sql`SELECT * FROM folders WHERE course_id = ${courseId} AND parent_folder_id IS NULL ORDER BY name ASC`;
+        rows = await sql`
+          SELECT f.*, (SELECT COUNT(*)::int FROM files WHERE folder_id = f.id) AS live_item_count 
+          FROM folders f 
+          WHERE f.course_id = ${courseId} AND f.parent_folder_id IS NULL 
+          ORDER BY f.name ASC
+        `;
       } else {
-        rows = await sql`SELECT * FROM folders WHERE course_id = ${courseId} AND parent_folder_id = ${parentFolderId} ORDER BY name ASC`;
+        rows = await sql`
+          SELECT f.*, (SELECT COUNT(*)::int FROM files WHERE folder_id = f.id) AS live_item_count 
+          FROM folders f 
+          WHERE f.course_id = ${courseId} AND f.parent_folder_id = ${parentFolderId} 
+          ORDER BY f.name ASC
+        `;
       }
     } else if (courseId) {
-      rows = await sql`SELECT * FROM folders WHERE course_id = ${courseId} ORDER BY name ASC`;
+      rows = await sql`
+        SELECT f.*, (SELECT COUNT(*)::int FROM files WHERE folder_id = f.id) AS live_item_count 
+        FROM folders f 
+        WHERE f.course_id = ${courseId} 
+        ORDER BY f.name ASC
+      `;
     } else {
-      rows = await sql`SELECT * FROM folders ORDER BY name ASC`;
+      rows = await sql`
+        SELECT f.*, (SELECT COUNT(*)::int FROM files WHERE folder_id = f.id) AS live_item_count 
+        FROM folders f 
+        ORDER BY f.name ASC
+      `;
     }
-    return rows.map(mapFolder);
+    return rows.map((row) => ({
+      ...mapFolder(row),
+      itemCount: Number(row.live_item_count ?? row.item_count ?? 0),
+    }));
   },
 
   async getFolderById(id: string): Promise<Folder | undefined> {
     await ensurePostgresTables();
     const sql = getSql();
-    const rows = await sql`SELECT * FROM folders WHERE id = ${id} LIMIT 1`;
-    return rows.length > 0 ? mapFolder(rows[0]) : undefined;
+    const rows = await sql`
+      SELECT f.*, (SELECT COUNT(*)::int FROM files WHERE folder_id = f.id) AS live_item_count 
+      FROM folders f 
+      WHERE f.id = ${id} 
+      LIMIT 1
+    `;
+    if (rows.length === 0) return undefined;
+    return {
+      ...mapFolder(rows[0]),
+      itemCount: Number(rows[0].live_item_count ?? rows[0].item_count ?? 0),
+    };
   },
 
   async addFolder(folder: Folder): Promise<Folder> {
@@ -523,8 +554,17 @@ export const postgresDb = {
   async deleteFolder(folderId: string): Promise<boolean> {
     await ensurePostgresTables();
     const sql = getSql();
+    const folder = await this.getFolderById(folderId);
     await sql`DELETE FROM files WHERE folder_id = ${folderId}`;
     const res = await sql`DELETE FROM folders WHERE id = ${folderId} RETURNING id`;
+    if (res.length > 0 && folder) {
+      await sql`
+        UPDATE courses 
+        SET files_count = (SELECT COUNT(*) FROM files WHERE course_id = ${folder.courseId})
+        WHERE id = ${folder.courseId}
+      `;
+      return true;
+    }
     return res.length > 0;
   },
 
@@ -607,6 +647,15 @@ export const postgresDb = {
       WHERE id = ${file.courseId}
     `;
 
+    // Increment folder item count if in folder
+    if (file.folderId) {
+      await sql`
+        UPDATE folders 
+        SET item_count = (SELECT COUNT(*) FROM files WHERE folder_id = ${file.folderId})
+        WHERE id = ${file.folderId}
+      `;
+    }
+
     return file;
   },
 
@@ -627,6 +676,25 @@ export const postgresDb = {
         updated_at = ${merged.updatedAt}
       WHERE id = ${fileId}
     `;
+
+    // Recalculate folder item counts if folder changed
+    if (existing.folderId !== merged.folderId) {
+      if (existing.folderId) {
+        await sql`
+          UPDATE folders 
+          SET item_count = (SELECT COUNT(*) FROM files WHERE folder_id = ${existing.folderId})
+          WHERE id = ${existing.folderId}
+        `;
+      }
+      if (merged.folderId) {
+        await sql`
+          UPDATE folders 
+          SET item_count = (SELECT COUNT(*) FROM files WHERE folder_id = ${merged.folderId})
+          WHERE id = ${merged.folderId}
+        `;
+      }
+    }
+
     return merged;
   },
 
@@ -641,6 +709,13 @@ export const postgresDb = {
         SET files_count = (SELECT COUNT(*) FROM files WHERE course_id = ${file.courseId})
         WHERE id = ${file.courseId}
       `;
+      if (file.folderId) {
+        await sql`
+          UPDATE folders 
+          SET item_count = (SELECT COUNT(*) FROM files WHERE folder_id = ${file.folderId})
+          WHERE id = ${file.folderId}
+        `;
+      }
       return true;
     }
     return false;

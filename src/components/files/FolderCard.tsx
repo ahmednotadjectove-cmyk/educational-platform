@@ -20,7 +20,7 @@ export default function FolderCard({
   return (
     <div
       onClick={() => onSelect(folder)}
-      className="p-4 rounded-2xl bg-nexora-card border border-white/10 hover:border-nexora-orange/40 hover:-translate-y-1 transition-all duration-200 cursor-pointer group flex items-center justify-between"
+      className="p-4 rounded-2xl bg-nexora-card border border-white/10 hover:border-nexora-orange/40 hover:-translate-y-1 active:scale-[0.99] transition-all duration-200 cursor-pointer group flex items-center justify-between"
     >
       <div className="flex items-center gap-3.5 overflow-hidden">
         <div
@@ -37,8 +37,9 @@ export default function FolderCard({
           <h4 className="text-xs font-semibold text-white group-hover:text-nexora-orange transition-colors truncate">
             {folder.name}
           </h4>
-          <p className="text-[11px] text-nexora-subtext mt-0.5">
-            {folder.itemCount} {folder.itemCount === 1 ? 'item' : 'items'}
+          <p className="text-[11px] text-nexora-subtext mt-0.5 flex items-center gap-1.5">
+            <span className="inline-block w-1.5 h-1.5 rounded-full bg-nexora-orange/60" />
+            <span>{folder.itemCount} {folder.itemCount === 1 ? 'item' : 'items'}</span>
           </p>
         </div>
       </div>
@@ -51,7 +52,7 @@ export default function FolderCard({
               onDelete(folder);
             }
           }}
-          className="p-1.5 rounded-lg opacity-0 group-hover:opacity-100 hover:bg-red-500/10 text-gray-400 hover:text-red-400 transition-all"
+          className="p-1.5 rounded-lg opacity-80 sm:opacity-0 sm:group-hover:opacity-100 hover:bg-red-500/10 text-gray-400 hover:text-red-400 transition-all shrink-0"
           title="Delete folder"
         >
           <Trash2 className="w-4 h-4" />

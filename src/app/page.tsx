@@ -16,13 +16,15 @@ import FilePreviewModal from '@/components/files/FilePreviewModal';
 import DriveImportModal from '@/components/files/DriveImportModal';
 import CreateCourseModal from '@/components/courses/CreateCourseModal';
 import CreateFolderModal from '@/components/files/CreateFolderModal';
+import MoveFileModal from '@/components/files/MoveFileModal';
 import GoogleDriveSyncView from '@/components/drive/GoogleDriveSyncView';
 import EmptyState from '@/components/ui/EmptyState';
 import { FileCardSkeleton } from '@/components/ui/Skeleton';
-import { User, Course, Folder, FileItem } from '@/lib/types';
+import { User, Course, Folder as FolderType, FileItem } from '@/lib/types';
 import {
   BookOpen,
   FolderOpen,
+  Folder,
   Upload,
   Cloud,
   FolderPlus,
@@ -43,8 +45,8 @@ export default function HomePage() {
   // Course & File state
   const [courses, setCourses] = useState<(Course & { isEnrolled?: boolean; isInstructor?: boolean })[]>([]);
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
-  const [folders, setFolders] = useState<Folder[]>([]);
-  const [selectedFolder, setSelectedFolder] = useState<Folder | null>(null);
+  const [folders, setFolders] = useState<FolderType[]>([]);
+  const [selectedFolder, setSelectedFolder] = useState<FolderType | null>(null);
   const [files, setFiles] = useState<FileItem[]>([]);
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
 
@@ -57,6 +59,7 @@ export default function HomePage() {
   const [isDriveImportOpen, setIsDriveImportOpen] = useState(false);
   const [isCreateCourseOpen, setIsCreateCourseOpen] = useState(false);
   const [isCreateFolderOpen, setIsCreateFolderOpen] = useState(false);
+  const [fileToMove, setFileToMove] = useState<FileItem | null>(null);
 
   // Toast
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -105,7 +108,9 @@ export default function HomePage() {
       setFolders(folderData.folders || []);
 
       // Files
-      const fileFolderParam = selectedFolder ? `&folderId=${selectedFolder.id}` : '';
+      const fileFolderParam = searchQuery
+        ? ''
+        : (selectedFolder ? `&folderId=${selectedFolder.id}` : '&folderId=null');
       const searchParam = searchQuery ? `&search=${encodeURIComponent(searchQuery)}` : '';
       const tagParam = selectedTag ? `&tag=${encodeURIComponent(selectedTag)}` : '';
 
@@ -212,7 +217,7 @@ export default function HomePage() {
     }
   };
 
-  const handleDeleteFolder = async (folder: Folder) => {
+  const handleDeleteFolder = async (folder: FolderType) => {
     try {
       const res = await fetch(`/api/folders/${folder.id}`, { method: 'DELETE' });
       if (res.ok) {
@@ -486,7 +491,9 @@ export default function HomePage() {
                     />
                     <h2 className="text-xl font-bold text-white mt-1 flex items-center gap-2">
                       <FolderOpen className="w-5 h-5 text-nexora-orange" />
-                      {selectedCourse ? `${selectedCourse.code}: ${selectedCourse.title}` : 'All Course Materials'}
+                      {selectedFolder
+                        ? selectedFolder.name
+                        : (selectedCourse ? `${selectedCourse.code}: ${selectedCourse.title}` : 'All Course Materials')}
                     </h2>
                   </div>
 
@@ -514,7 +521,7 @@ export default function HomePage() {
                         className="px-4 py-2 rounded-xl bg-nexora-orange hover:bg-orange-600 text-xs font-semibold text-white shadow-glow-sm hover:shadow-glow-md transition-all flex items-center gap-2"
                       >
                         <Upload className="w-4 h-4" />
-                        <span>Upload File</span>
+                        <span>{selectedFolder ? `Upload to ${selectedFolder.name}` : 'Upload File'}</span>
                       </button>
 
                       {currentUser?.role === 'admin' && (
@@ -530,6 +537,43 @@ export default function HomePage() {
                     </div>
                   )}
                 </div>
+
+                {/* Active Folder Indicator Banner */}
+                {selectedFolder && (
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-2xl bg-orange-500/10 border border-orange-500/20 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-nexora-orange/20 border border-orange-500/30 flex items-center justify-center text-nexora-orange shrink-0">
+                        <Folder className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-gray-400 font-medium">Inside Folder:</span>
+                          <span className="text-white font-bold">{selectedFolder.name}</span>
+                        </div>
+                        <p className="text-[11px] text-nexora-subtext">
+                          {files.length} {files.length === 1 ? 'material' : 'materials'} inside this folder
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 self-end sm:self-auto">
+                      <button
+                        onClick={() => setSelectedFolder(null)}
+                        className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-gray-300 hover:text-white transition-all text-xs font-medium flex items-center gap-1.5"
+                      >
+                        ← Back to {selectedCourse?.code || 'Root'}
+                      </button>
+                      {canManageCurrentCourse && (
+                        <button
+                          onClick={() => setIsUploadOpen(true)}
+                          className="px-3 py-1.5 rounded-xl bg-nexora-orange hover:bg-orange-600 text-white transition-all text-xs font-semibold flex items-center gap-1.5 shadow-glow-sm"
+                        >
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>Upload Here</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Tag Filter Bar */}
                 {allTags.length > 0 && (
@@ -623,6 +667,7 @@ export default function HomePage() {
                           onDownload={handleDownloadFile}
                           onToggleRestricted={handleToggleRestricted}
                           onDelete={handleDeleteFile}
+                          onMove={canManageCurrentCourse ? (f) => setFileToMove(f) : undefined}
                           canManage={canManageCurrentCourse}
                         />
                       ))}
@@ -687,6 +732,18 @@ export default function HomePage() {
             showToast('Folder created successfully.');
           }}
           onClose={() => setIsCreateFolderOpen(false)}
+        />
+      )}
+
+      {fileToMove && selectedCourse && (
+        <MoveFileModal
+          file={fileToMove}
+          course={selectedCourse}
+          onSuccess={() => {
+            fetchResources();
+            showToast(`Moved "${fileToMove.name}" successfully.`);
+          }}
+          onClose={() => setFileToMove(null)}
         />
       )}
     </div>

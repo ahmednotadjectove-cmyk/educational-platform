@@ -19,6 +19,8 @@ export default function DriveImportModal({
 }: DriveImportModalProps) {
   const [items, setItems] = useState<DriveItem[]>([]);
   const [selectedItem, setSelectedItem] = useState<DriveItem | null>(null);
+  const [availableFolders, setAvailableFolders] = useState<Folder[]>([]);
+  const [targetFolderId, setTargetFolderId] = useState<string | null>(currentFolder?.id || null);
   const [isLoading, setIsLoading] = useState(true);
   const [isImporting, setIsImporting] = useState(false);
   const [isRestricted, setIsRestricted] = useState(false);
@@ -41,7 +43,17 @@ export default function DriveImportModal({
 
   useEffect(() => {
     fetchDriveFiles();
-  }, []);
+    const fetchFolders = async () => {
+      try {
+        const res = await fetch(`/api/folders?courseId=${course.id}`);
+        const data = await res.json();
+        setAvailableFolders(data.folders || []);
+      } catch (e) {
+        console.error('Failed to load folders in Drive modal:', e);
+      }
+    };
+    fetchFolders();
+  }, [course.id]);
 
   const handleImport = async () => {
     if (!selectedItem) return;
@@ -58,7 +70,7 @@ export default function DriveImportModal({
           mimeType: selectedItem.mimeType,
           sizeBytes: selectedItem.size || 1024 * 512,
           courseId: course.id,
-          folderId: currentFolder?.id || null,
+          folderId: targetFolderId || null,
           isRestricted,
           tags: ['Google Drive', 'Cloud Sync'],
         }),
@@ -165,6 +177,32 @@ export default function DriveImportModal({
 
         {/* Options */}
         <div className="pt-3 border-t border-white/5 space-y-3">
+          {/* Target Folder Selection */}
+          <div>
+            <label className="text-xs font-semibold text-gray-300 block mb-1.5 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <FolderIcon className="w-3.5 h-3.5 text-blue-400" />
+                <span>Destination Folder</span>
+              </span>
+              <span className="text-[10px] text-nexora-subtext">
+                {targetFolderId ? 'Selected folder' : 'Course root'}
+              </span>
+            </label>
+            <select
+              disabled={isImporting}
+              value={targetFolderId || ''}
+              onChange={(e) => setTargetFolderId(e.target.value ? e.target.value : null)}
+              className="w-full px-3 py-2 rounded-xl bg-nexora-charcoal/80 border border-white/10 text-xs text-white focus:outline-none focus:border-blue-500/60 transition-all cursor-pointer"
+            >
+              <option value="">📁 Course Root (Top Level Materials)</option>
+              {availableFolders.map((f) => (
+                <option key={f.id} value={f.id}>
+                  📁 {f.name} ({f.itemCount} {f.itemCount === 1 ? 'item' : 'items'})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <label className="flex items-center justify-between text-xs text-gray-300 cursor-pointer">
             <span className="flex items-center gap-2">
               <Lock className="w-3.5 h-3.5 text-amber-400" />
