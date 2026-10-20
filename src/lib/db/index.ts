@@ -236,6 +236,9 @@ class Database {
     if (idx !== -1) {
       this.data.users.splice(idx, 1);
       this.data.enrollments = this.data.enrollments.filter((e) => e.userId !== userId);
+      for (const course of this.data.courses) {
+        course.enrolledStudentsCount = this.data.enrollments.filter((e) => e.courseId === course.id).length;
+      }
       this.persist();
       return true;
     }

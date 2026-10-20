@@ -359,7 +359,14 @@ export const postgresDb = {
     const sql = getSql();
     await sql`DELETE FROM enrollments WHERE user_id = ${userId}`;
     const result = await sql`DELETE FROM users WHERE id = ${userId} RETURNING id`;
-    return result.length > 0;
+    if (result.length > 0) {
+      await sql`
+        UPDATE courses 
+        SET enrolled_students_count = (SELECT COUNT(*) FROM enrollments WHERE course_id = courses.id)
+      `;
+      return true;
+    }
+    return false;
   },
 
   // Courses

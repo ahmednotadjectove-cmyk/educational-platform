@@ -11,7 +11,15 @@ export async function GET(req: NextRequest) {
   }
 
   const allUsers = await db.getUsers();
-  const users = allUsers.map(sanitizeUser);
+  const users = await Promise.all(
+    allUsers.map(async (u) => {
+      const enrollments = await db.getUserEnrollments(u.id);
+      return {
+        ...sanitizeUser(u),
+        enrolledCourseIds: enrollments.map((e) => e.courseId),
+      };
+    })
+  );
   return NextResponse.json({ users });
 }
 

@@ -26,10 +26,13 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     action: 'DELETE_USER',
     resourceType: 'USER',
     resourceId: params.id,
-    details: `Deleted user ${userToDelete.name} (@${userToDelete.username || userToDelete.email})`,
+    details: `Deleted user ${userToDelete.name} (@${userToDelete.username || userToDelete.email}) - Access permanently revoked`,
   });
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({
+    success: true,
+    message: `User ${userToDelete.name} deleted and access permanently revoked.`,
+  });
 }
 
 export async function PATCH(req: NextRequest, { params }: { params: { id: string } }) {
@@ -60,6 +63,19 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
     }
 
     const updated = await db.updateUser(params.id, updates);
+
+    // Update course enrollments if provided
+    if (Array.isArray(body.courseIds)) {
+      const allCourses = await db.getCourses();
+      for (const course of allCourses) {
+        if (body.courseIds.includes(course.id)) {
+          await db.enrollUser(params.id, course.id, (updates.role || userToUpdate.role) as any);
+        } else {
+          await db.unenrollUser(params.id, course.id);
+        }
+      }
+    }
+
     return NextResponse.json({ success: true, user: updated ? sanitizeUser(updated) : null });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || 'Update failed' }, { status: 500 });

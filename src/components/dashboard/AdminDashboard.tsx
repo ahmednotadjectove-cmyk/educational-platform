@@ -131,14 +131,16 @@ export default function AdminDashboard({
         <StatCard
           title="Total Users"
           value={stats?.totalUsers || 1}
-          subValue="Authorized accounts"
+          subValue="Click to manage accounts"
           icon={Users}
+          onClick={onNavigateUsers}
         />
         <StatCard
           title="Active Courses"
           value={courses.length}
           subValue="Available in catalog"
           icon={BookOpen}
+          onClick={onNavigateCourses}
           glow
         />
         <StatCard
@@ -146,6 +148,7 @@ export default function AdminDashboard({
           value={stats?.totalFiles || 0}
           subValue="Local & Cloud Drive"
           icon={FolderOpen}
+          onClick={onNavigateFiles}
         />
         <StatCard
           title="Storage Allocated"

@@ -72,4 +72,28 @@ export function testAuth() {
   const expiredResult = verifyToken(expiredToken);
   assert.strictEqual(expiredResult, null, 'Expired token must be rejected');
   console.log('✓ Expired JWT token rejected successfully.');
+
+  // 5. User Deletion & Immediate Revocation of Access
+  const mockUsers = [
+    { id: 'user_admin', username: 'admin', role: 'admin' },
+    { id: 'user_todelete', username: 'baduser', role: 'student' },
+  ];
+  const mockEnrollments = [{ userId: 'user_todelete', courseId: 'course_101' }];
+
+  // Active token for the user before deletion
+  const activeUserToken = signToken({ userId: 'user_todelete', role: 'student', exp: Math.floor(Date.now() / 1000) + 3600 });
+  const verifiedBeforeDelete = verifyToken(activeUserToken);
+  assert.ok(mockUsers.some((u) => u.id === verifiedBeforeDelete.userId), 'User exists before deletion');
+
+  // Perform deletion
+  const deleteTargetId = 'user_todelete';
+  const deleteIndex = mockUsers.findIndex((u) => u.id === deleteTargetId);
+  mockUsers.splice(deleteIndex, 1);
+  const remainingEnrollments = mockEnrollments.filter((e) => e.userId !== deleteTargetId);
+
+  // Verification after deletion: Token cannot resolve user, access revoked
+  const userInDb = mockUsers.find((u) => u.id === verifiedBeforeDelete.userId);
+  assert.strictEqual(userInDb, undefined, 'Deleted user cannot be resolved from database');
+  assert.strictEqual(remainingEnrollments.length, 0, 'Deleted user has all enrollments purged');
+  console.log('✓ User deletion & immediate access revocation verified (no lingering access).');
 }

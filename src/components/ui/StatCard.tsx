@@ -8,6 +8,7 @@ interface StatCardProps {
   icon: LucideIcon;
   trend?: string;
   glow?: boolean;
+  onClick?: () => void;
 }
 
 export default function StatCard({
@@ -17,10 +18,14 @@ export default function StatCard({
   icon: Icon,
   trend,
   glow = false,
+  onClick,
 }: StatCardProps) {
   return (
     <div
+      onClick={onClick}
       className={`p-6 rounded-2xl bg-nexora-card border border-white/10 relative overflow-hidden transition-all duration-200 hover:border-nexora-orange/40 hover:-translate-y-1 ${
+        onClick ? 'cursor-pointer' : ''
+      } ${
         glow ? 'shadow-glow-sm' : ''
       }`}
     >
